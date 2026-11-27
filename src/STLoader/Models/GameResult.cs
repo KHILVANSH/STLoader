@@ -54,8 +54,10 @@ public sealed class CategoryDefinition
     public required string Name { get; init; }
     public required string Description { get; init; }
     public required int PreviewAppId { get; init; }
-    public string PreviewImageUrl =>
-        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{PreviewAppId}/header.jpg";
+    public bool IsNsfwCategory { get; init; }
+    public string PreviewImageUrl => PreviewAppId > 0
+        ? $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{PreviewAppId}/header.jpg"
+        : string.Empty;
 }
 
 /// <summary>

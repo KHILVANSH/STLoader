@@ -14,13 +14,9 @@ public partial class FeedbackDialog : Window
     public FeedbackDialog(FeedbackService feedback, AppConfig config)
     {
         InitializeComponent();
+        ThemeService.HookTitleBarOnSourceInitialized(this);
         _feedback = feedback;
         _config = config;
-
-        if (string.IsNullOrWhiteSpace(_config.FeedbackEndpointUrl))
-        {
-            StatusText.Text = "No FeedbackEndpointUrl set in Settings yet — Submit requires your Cloudflare Worker URL, or click 'Open GitHub Issues' to submit directly.";
-        }
     }
 
     private async void Submit_Click(object sender, RoutedEventArgs e)

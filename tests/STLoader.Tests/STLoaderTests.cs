@@ -410,12 +410,14 @@ public sealed class STLoaderTests : IDisposable
     public void SearchService_ParsesCategoryItemsAndProvidesDescriptions()
     {
         var categories = SearchService.GetCuratedCategories();
-        Assert.True(categories.Count >= 10);
+        Assert.True(categories.Count >= 20);
+        Assert.Contains(categories, c => c.IsNsfwCategory);
         Assert.All(categories, c =>
         {
             Assert.False(string.IsNullOrWhiteSpace(c.Name));
             Assert.False(string.IsNullOrWhiteSpace(c.Description));
-            Assert.True(c.PreviewAppId > 0);
+            if (!c.IsNsfwCategory)
+                Assert.True(c.PreviewAppId > 0);
         });
 
         var config = new AppConfig();
@@ -660,6 +662,106 @@ public sealed class STLoaderTests : IDisposable
         Assert.True(restoreReport.Succeeded);
         Assert.Equal("save-payload-v1", File.ReadAllText(saveFile));
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(achFile));
+    }
+
+    [Fact]
+    public void SteamRepairService_TreatsSharedRedistDepotsAsNonBlockingAndDeduplicates()
+    {
+        Assert.True(SteamRepairService.IsSharedRedistDepot("228987"));
+        Assert.True(SteamRepairService.IsSharedRedistDepot("228988"));
+        Assert.True(SteamRepairService.IsSharedRedistDepot("228989"));
+        Assert.False(SteamRepairService.IsSharedRedistDepot("814381"));
+
+        var steamDir = Path.Combine(_tempDir, "SteamRedist");
+        var stPluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        var depotDir = Path.Combine(steamDir, "depotcache");
+        Directory.CreateDirectory(stPluginDir);
+        Directory.CreateDirectory(depotDir);
+        File.WriteAllText(Path.Combine(steamDir, "steam.exe"), "stub");
+        File.WriteAllText(Path.Combine(steamDir, "hid.dll"), "stub");
+
+        File.WriteAllText(Path.Combine(stPluginDir, "814380.lua"),
+            "addappid(814380)\nsetManifestid(814381,\"111\")\nsetManifestid(228988,\"6645201662696499616\")\n");
+        File.WriteAllText(Path.Combine(stPluginDir, "999999.lua"),
+            "addappid(999999)\nsetManifestid(228988,\"6645201662696499616\")\nsetManifestid(228989,\"3514306556860204959\")\n");
+        File.WriteAllBytes(Path.Combine(depotDir, "814381_111.manifest"), [0xD0, 0x17, 0xF6, 0x71]);
+
+        var config = new AppConfig { SteamPath = steamDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var repair = new SteamRepairService(config, http, new BackupService(Path.Combine(_tempDir, "backups"), logger), logger, Path.Combine(_tempDir, "downloads"));
+
+        var checks = repair.Diagnose();
+        var mfCheck = checks.First(c => c.Name == "Manifest References");
+        Assert.True(mfCheck.Healthy);
+        Assert.Contains("2 shared Steamworks redist", mfCheck.Detail);
+    }
+
+    [Fact]
+    public async Task SearchService_CategoryPaginationAndTrulyRandomSort()
+    {
+        var config = new AppConfig { MaxRetries = 0, SteamPath = _tempDir, ShowNsfwContent = false };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("start=24"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"items":[{"name":"Page2 Game","logo":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/222222/capsule.jpg"}]}""")
+                };
+            }
+            if (url.Contains("tags=1667"))
+            {
+                var arr = string.Join(",", Enumerable.Range(1000, 24).Select(i =>
+                    $$"""{"name":"Game {{i}}","logo":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{{i}}/capsule.jpg"}"""));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($$"""{"items":[{{arr}}]}""")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var search = new SearchService(config, cache, http, logger);
+
+        // NSFW category must block & signal when ShowNsfwContent is off.
+        var nsfwCat = SearchService.GetCuratedCategories().First(c => c.IsNsfwCategory);
+        var nsfwBlocked = await search.SearchByCategoryAsync(nsfwCat, SortMode.Relevance, 0, 24);
+        Assert.Empty(nsfwBlocked.Results);
+        Assert.True(nsfwBlocked.QueryLooksNsfw);
+
+        // Regular category supports Load More pagination.
+        var horrorCat = SearchService.GetCuratedCategories().First(c => c.TagId == 1667);
+        var page1 = await search.SearchByCategoryAsync(horrorCat, SortMode.Relevance, 0, 24);
+        Assert.Equal(24, page1.Results.Count);
+        Assert.True(page1.HasMore);
+
+        var page2 = await search.SearchByCategoryAsync(horrorCat, SortMode.Relevance, 24, 24);
+        Assert.Single(page2.Results);
+        Assert.Equal(222222, page2.Results[0].AppId);
+
+        // Random shuffle produces distinct orderings over repeated draws.
+        var s1 = search.SortResults(page1.Results, SortMode.Random).Select(r => r.AppId).ToArray();
+        var s2 = search.SortResults(page1.Results, SortMode.Random).Select(r => r.AppId).ToArray();
+        Assert.False(s1.SequenceEqual(s2));
+    }
+
+    [Fact]
+    public void GameItemViewModel_OffloadPosterSetsSkeletonState()
+    {
+        var item = new STLoader.ViewModels.GameItemViewModel(new GameResult { AppId = 1091500, Title = "Cyberpunk 2077" });
+        Assert.False(item.IsOffloadedSkeleton);
+        Assert.True(item.ShowTextPlaceholder);
+
+        item.OffloadPoster();
+        Assert.True(item.IsOffloadedSkeleton);
+        Assert.False(item.HasPoster);
+        Assert.False(item.ShowTextPlaceholder);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

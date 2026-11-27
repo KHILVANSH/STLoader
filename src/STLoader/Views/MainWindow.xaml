@@ -19,217 +19,6 @@
         <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
         <conv:BoolToVisibilityConverter x:Key="InvBoolToVis" Invert="True"/>
         <conv:NullToVisibilityConverter x:Key="NullToVis"/>
-
-        <Style x:Key="ToolButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BgCard}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="3"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHover}"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="NavTabRadio" TargetType="RadioButton">
-            <Setter Property="Background" Value="{DynamicResource BgCard}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="9,3"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="3"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHover}"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHover}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PrimaryAccentButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,8"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="3"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Full Dark/Light Theme ComboBox + Dropdown Popup Template -->
-        <Style x:Key="ThemedCombo" TargetType="ComboBox">
-            <Setter Property="Background" Value="{DynamicResource BgCard}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,4"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="ItemContainerStyle">
-                <Setter.Value>
-                    <Style TargetType="ComboBoxItem">
-                        <Setter Property="Background" Value="Transparent"/>
-                        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-                        <Setter Property="Padding" Value="8,5"/>
-                        <Setter Property="FontSize" Value="11"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ComboBoxItem">
-                                    <Border x:Name="ItemBd"
-                                            Background="{TemplateBinding Background}"
-                                            Padding="{TemplateBinding Padding}">
-                                        <ContentPresenter/>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsHighlighted" Value="True">
-                                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource BgHover}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                            <Setter Property="Foreground" Value="#FFFFFF"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid>
-                            <ToggleButton x:Name="ToggleBtn"
-                                          Focusable="False"
-                                          ClickMode="Press"
-                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="Bd"
-                                                Background="{DynamicResource BgCard}"
-                                                BorderBrush="{DynamicResource BorderDefault}"
-                                                BorderThickness="1"
-                                                CornerRadius="3"
-                                                Padding="8,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="16"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Path Grid.Column="1"
-                                                      Data="M 0 0 L 4 4 L 8 0 Z"
-                                                      Fill="{DynamicResource TextSecondary}"
-                                                      HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center"/>
-                                            </Grid>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHover}"/>
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-
-                            <ContentPresenter x:Name="ContentSite"
-                                              IsHitTestVisible="False"
-                                              Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                              Margin="8,4,24,4"
-                                              VerticalAlignment="Center"
-                                              HorizontalAlignment="Left"/>
-
-                            <Popup x:Name="Popup"
-                                   Placement="Bottom"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}"
-                                   AllowsTransparency="True"
-                                   Focusable="False"
-                                   PopupAnimation="Slide">
-                                <Border x:Name="DropDownBorder"
-                                        MinWidth="{TemplateBinding ActualWidth}"
-                                        MaxHeight="240"
-                                        Margin="0,2,0,0"
-                                        Background="{DynamicResource ComboDropdownBg}"
-                                        BorderBrush="{DynamicResource BorderDefault}"
-                                        BorderThickness="1"
-                                        CornerRadius="3">
-                                    <ScrollViewer SnapsToDevicePixels="True">
-                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
     <Grid>
@@ -241,17 +30,59 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Layered Translucent Wavy Vector Background -->
+        <!-- Layered Translucent Wavy Vector Background (Gentle Slow Drift) -->
         <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False">
-            <Canvas Width="1600" Height="900">
+            <Canvas Width="1600" Height="900" ClipToBounds="True">
+                <Canvas.Triggers>
+                    <EventTrigger RoutedEvent="Canvas.Loaded">
+                        <BeginStoryboard>
+                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="X" From="-36" To="36" Duration="0:0:28">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="Y" From="0" To="14" Duration="0:0:21">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="X" From="38" To="-38" Duration="0:0:35">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="Y" From="12" To="-10" Duration="0:0:26">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Wave3Shift" Storyboard.TargetProperty="X" From="-28" To="28" Duration="0:0:32">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Wave4Shift" Storyboard.TargetProperty="X" From="24" To="-24" Duration="0:0:40">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </Canvas.Triggers>
                 <Path Fill="{DynamicResource WaveBrush1}"
-                      Data="M -80,580 C 260,360 560,720 920,460 C 1220,250 1450,420 1680,260 L 1680,940 L -80,940 Z"/>
+                      Data="M -180,580 C 240,350 560,720 940,460 C 1240,250 1480,420 1780,260 L 1780,960 L -180,960 Z">
+                    <Path.RenderTransform>
+                        <TranslateTransform x:Name="Wave1Shift"/>
+                    </Path.RenderTransform>
+                </Path>
                 <Path Fill="{DynamicResource WaveBrush2}"
-                      Data="M -80,680 C 310,490 650,800 1020,520 C 1280,320 1490,510 1680,380 L 1680,940 L -80,940 Z"/>
+                      Data="M -180,680 C 310,490 650,800 1020,520 C 1280,320 1490,510 1780,380 L 1780,960 L -180,960 Z">
+                    <Path.RenderTransform>
+                        <TranslateTransform x:Name="Wave2Shift"/>
+                    </Path.RenderTransform>
+                </Path>
                 <Path Fill="{DynamicResource WaveBrush3}"
-                      Data="M -80,340 C 280,510 620,160 980,390 C 1290,580 1490,260 1680,340 L 1680,520 C 1450,460 1230,680 910,490 C 570,290 260,600 -80,450 Z"/>
+                      Data="M -180,340 C 280,510 620,160 980,390 C 1290,580 1490,260 1780,340 L 1780,520 C 1450,460 1230,680 910,490 C 570,290 260,600 -180,450 Z">
+                    <Path.RenderTransform>
+                        <TranslateTransform x:Name="Wave3Shift"/>
+                    </Path.RenderTransform>
+                </Path>
                 <Path Fill="{DynamicResource WaveBrush4}"
-                      Data="M -80,760 C 360,620 740,860 1120,640 C 1360,500 1520,620 1680,560 L 1680,940 L -80,940 Z"/>
+                      Data="M -180,760 C 360,620 740,860 1120,640 C 1360,500 1520,620 1780,560 L 1780,960 L -180,960 Z">
+                    <Path.RenderTransform>
+                        <TranslateTransform x:Name="Wave4Shift"/>
+                    </Path.RenderTransform>
+                </Path>
             </Canvas>
         </Viewbox>
 
@@ -405,7 +236,7 @@
             </Grid>
         </Border>
 
-        <!-- Row 2: Optional Quick Cloud Sync Bar -->
+        <!-- Row 2: Optional Quick Cloud Sync Bar (Guided 1-2-3 Steps) -->
         <Border Grid.Row="2"
                 Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderDefault}"
@@ -425,7 +256,7 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Cloud Target:" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="1. Save Folder:" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBlock Text="{Binding EffectiveCloudRootDisplay}" Foreground="{DynamicResource TextSecondary}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Content="Pick Folder" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="11" Click="BrowseCloudFolder_Click" Margin="0,0,8,0"/>
 
@@ -449,11 +280,14 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="2. Include:" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <CheckBox Content="Saves" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <CheckBox Content="Achievements" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
                         <CheckBox Content="Lua" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                        <Button Content="Backup Game" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding BackupCloudCommand}" Margin="0,0,5,0"/>
-                        <Button Content="Restore Game" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding RestoreCloudCommand}"/>
+                        <TextBlock Text="3. Sync:" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Button Content="Backup Selected" Style="{StaticResource PrimaryAccentButton}" Padding="8,3" FontSize="11" Command="{Binding BackupCloudCommand}" Margin="0,0,5,0"/>
+                        <Button Content="Restore Selected" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding RestoreCloudCommand}" Margin="0,0,5,0"/>
+                        <Button Content="Backup All Loaded" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding BackupAllLoadedCommand}"/>
                     </StackPanel>
                 </Grid>
 
@@ -474,11 +308,12 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Poster Grid + Loaded Toolbar + Matching Loader -->
+                <!-- Poster Grid + Loaded Toolbar + Load More Bar + Matching Loader -->
                 <Grid Grid.Column="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Loaded Menu Cloud Sync Bar -->
@@ -576,8 +411,18 @@
                                                    RenderOptions.BitmapScalingMode="HighQuality"
                                                    Visibility="{Binding HasPoster, Converter={StaticResource BoolToVis}}"/>
 
+                                            <!-- Lightweight Skeleton Placeholder when card is scrolled offscreen -->
+                                            <Grid Margin="14"
+                                                  Visibility="{Binding IsOffloadedSkeleton, Converter={StaticResource BoolToVis}}">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <Border Height="116" CornerRadius="3" Background="#161922" Margin="0,0,0,12"/>
+                                                    <Border Height="10" CornerRadius="2" Background="#1E222E" Margin="8,0,8,7"/>
+                                                    <Border Height="8" CornerRadius="2" Background="#191C26" Margin="24,0,24,0"/>
+                                                </StackPanel>
+                                            </Grid>
+
                                             <Grid Margin="10"
-                                                  Visibility="{Binding ShowPlaceholder, Converter={StaticResource BoolToVis}}">
+                                                  Visibility="{Binding ShowTextPlaceholder, Converter={StaticResource BoolToVis}}">
                                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                                     <TextBlock Text="{Binding Title}"
                                                                Foreground="{DynamicResource TextSecondary}"
@@ -697,6 +542,28 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+
+                    <!-- Category Load More Bar -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource BgPanel}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,1,0,0"
+                            Padding="10,7"
+                            Visibility="{Binding CanLoadMore, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Content="Load More Games"
+                                    Style="{StaticResource PrimaryAccentButton}"
+                                    Padding="18,6"
+                                    FontSize="12"
+                                    Command="{Binding LoadMoreCommand}"/>
+                            <TextBlock Text="Loading more titles..."
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       FontSize="11.5"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0"
+                                       Visibility="{Binding IsLoadingMore, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+                    </Border>
 
                     <!-- Empty State -->
                     <TextBlock Grid.Row="1"
@@ -1213,11 +1080,12 @@
                                                     CornerRadius="4"
                                                     ClipToBounds="True">
                                                 <Grid>
-                                                    <!-- Showcasing preview background image behind text -->
+                                                    <!-- Showcasing preview background image behind text (hidden for NSFW categories) -->
                                                     <Image Source="{Binding PreviewImage}"
                                                            Stretch="UniformToFill"
                                                            Opacity="0.48"
-                                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           Visibility="{Binding ShowPreviewImage, Converter={StaticResource BoolToVis}}"/>
 
                                                     <!-- Minor dark/themed gradient tint for crisp legibility -->
                                                     <Border>
@@ -1227,6 +1095,18 @@
                                                                 <GradientStop Color="#D80D0D0D" Offset="1"/>
                                                             </LinearGradientBrush>
                                                         </Border.Background>
+                                                    </Border>
+
+                                                    <Border VerticalAlignment="Top"
+                                                            HorizontalAlignment="Right"
+                                                            Margin="8"
+                                                            Padding="6,2"
+                                                            Background="#D91E1018"
+                                                            BorderBrush="{DynamicResource HoverAccentBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Visibility="{Binding IsNsfwCategory, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="18+ NSFW" FontSize="9.5" FontWeight="Bold" Foreground="#FF6EC7"/>
                                                     </Border>
 
                                                     <StackPanel VerticalAlignment="Bottom" Margin="12">
@@ -1281,16 +1161,10 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Cloud Save & Achievement Auto-Sync + Instructions -->
+                    <!-- Cloud Save & Achievement Backup (Guided 3-Step Setup) -->
                     <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="CLOUD SAVE &amp; ACHIEVEMENT BACKUP" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-
-                            <CheckBox Content="Automatically save game files and achievements to cloud (on Load / Unload)"
-                                      IsChecked="{Binding AutoBackupSavesToCloud, Mode=TwoWay}"
-                                      Foreground="{DynamicResource TextPrimary}"
-                                      FontWeight="SemiBold"
-                                      Margin="0,0,0,10"/>
 
                             <Border Background="{DynamicResource BgCard}"
                                     BorderBrush="{DynamicResource HoverAccentBrush}"
@@ -1299,31 +1173,24 @@
                                     Padding="8"
                                     Margin="0,0,0,10"
                                     Visibility="{Binding NeedsCloudProviderSetup, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Action required: Choose a Cloud Storage Provider and select your sync folder or rclone remote below."
+                                <TextBlock Text="Pick a Cloud Sync Folder or detected drive in Step 1 below so STLoader knows where to store your saves."
                                            Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold"/>
                             </Border>
 
-                            <Grid Margin="0,0,0,8">
+                            <!-- Step 1 -->
+                            <TextBlock Text="Step 1 — Choose where backups are stored (OneDrive, Google Drive, Dropbox, or any folder)"
+                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="160"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Cloud Provider:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
-                                <ComboBox Grid.Column="1"
-                                          ItemsSource="{Binding CloudProviderOptions}"
-                                          SelectedItem="{Binding SelectedCloudProvider, Mode=TwoWay}"
-                                          Style="{StaticResource ThemedCombo}"
-                                          Width="180"
-                                          HorizontalAlignment="Left"/>
-                            </Grid>
-
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="150"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Sync Folder:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding CloudProviderOptions}"
+                                          SelectedItem="{Binding SelectedCloudProvider, Mode=TwoWay}"
+                                          Style="{StaticResource ThemedCombo}"
+                                          Margin="0,0,8,0"/>
                                 <TextBox Grid.Column="1"
                                          Text="{Binding CloudSyncFolder, UpdateSourceTrigger=PropertyChanged}"
                                          Background="{DynamicResource BgWindow}"
@@ -1333,10 +1200,11 @@
                                          Padding="6,4"
                                          FontFamily="Consolas"
                                          FontSize="11"/>
-                                <Button Grid.Column="2" Content="Browse..." Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="BrowseCloudFolder_Click"/>
+                                <Button Grid.Column="2" Content="Pick Folder..." Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="BrowseCloudFolder_Click"/>
                             </Grid>
 
-                            <StackPanel Orientation="Horizontal" Margin="160,0,0,8">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="Detected:" Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <ItemsControl ItemsSource="{Binding DetectedCloudFolders}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -1345,50 +1213,60 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Content="{Binding}" Style="{StaticResource ToolButton}" Padding="6,2" FontSize="10" Margin="0,0,5,0" Click="UseDetectedCloudFolder_Click"/>
+                                            <Button Content="{Binding}" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="10.5" Margin="0,0,5,0" Click="UseDetectedCloudFolder_Click"/>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
 
+                            <TextBlock Text="{Binding EffectiveCloudRootDisplay, StringFormat='Active Backup Folder: {0}'}"
+                                       FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource NeonGreenBrush}" Margin="0,0,0,10"/>
+
+                            <!-- Step 2 -->
+                            <TextBlock Text="Step 2 — Choose what to back up automatically"
+                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox Content="Game Saves (userdata)" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
+                                <CheckBox Content="Steam Achievements (stats)" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
+                                <CheckBox Content="Lua Scripts (.lua)" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}"/>
+                            </StackPanel>
+                            <CheckBox Content="Auto-backup saves and achievements whenever I Load or Unload a game"
+                                      IsChecked="{Binding AutoBackupSavesToCloud, Mode=TwoWay}"
+                                      Foreground="{DynamicResource TextPrimary}"
+                                      Margin="0,0,0,10"/>
+
+                            <!-- Step 3 -->
+                            <TextBlock Text="Step 3 — Back up now or restore after reinstalling Steam"
+                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Backup All Loaded Games Now" Style="{StaticResource PrimaryAccentButton}" Padding="12,5" FontSize="11.5" Command="{Binding BackupAllLoadedCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Open Backup Folder" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11.5" Click="OpenCloudFolder_Click" Margin="0,0,12,0"/>
+                                <TextBlock Text="{Binding CloudStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                            </StackPanel>
+
                             <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="165"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="rclone Remote (optional):" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBlock Grid.Column="0" Text="Optional rclone Remote:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBox Grid.Column="1"
                                          Text="{Binding CloudRcloneRemote, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="280"
+                                         Width="260"
                                          HorizontalAlignment="Left"
                                          Background="{DynamicResource BgWindow}"
                                          Foreground="{DynamicResource TextPrimary}"
                                          BorderBrush="{DynamicResource BorderDefault}"
                                          BorderThickness="1"
-                                         Padding="6,4"
+                                         Padding="6,3"
                                          FontFamily="Consolas"
                                          FontSize="11"/>
                             </Grid>
 
-                            <StackPanel Orientation="Horizontal" Margin="160,0,0,10">
-                                <CheckBox Content="Include Saves (userdata)" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
-                                <CheckBox Content="Include Achievements (appcache/stats)" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
-                                <CheckBox Content="Include Lua Files" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}"/>
-                            </StackPanel>
-
-                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="3" Padding="10">
-                                <StackPanel>
-                                    <TextBlock Text="SETUP INSTRUCTIONS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
-                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}">
-                                        1. Google Drive / OneDrive / Dropbox Desktop: Install the official desktop sync client and click Browse (or pick an auto-detected folder above). Snapshots are written to STLoader-CloudBackups\&lt;AppID&gt;\ inside your synced drive.
-                                    </TextBlock>
-                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0">
-                                        2. Using rclone (no local sync client needed): Install rclone, run 'rclone config' in PowerShell to authorize 'gdrive' or 'onedrive', then enter e.g. 'gdrive:STLoaderBackups' in rclone Remote above.
-                                    </TextBlock>
-                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0">
-                                        3. Restoring after reinstalling Steam: Open the Loaded / Cloud Sync bar and click Restore Game to extract userdata saves and appcache\stats achievement binaries back into Steam.
-                                    </TextBlock>
-                                </StackPanel>
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="3" Padding="9">
+                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}">
+                                    To restore on a fresh Windows / Steam install: sign into the same OneDrive/Google Drive account, open STLoader -&gt; Loaded (or Cloud Save Sync), pick your game, and click Restore.
+                                </TextBlock>
                             </Border>
                         </StackPanel>
                     </Border>
@@ -1526,29 +1404,18 @@
 
                     <!-- Feedback & Support -->
                     <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="FEEDBACK &amp; BUG REPORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="160"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Feedback Worker URL:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
-                                <TextBox Grid.Column="1"
-                                         Text="{Binding FeedbackEndpointUrl, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="{DynamicResource BgWindow}"
-                                         Foreground="{DynamicResource TextPrimary}"
-                                         BorderBrush="{DynamicResource BorderDefault}"
-                                         BorderThickness="1"
-                                         Padding="6,4"
-                                         FontFamily="Consolas"
-                                         FontSize="11"/>
-                                <Button Grid.Column="2" Content="Send Feedback" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Margin="8,0,0,0" Click="OpenFeedback_Click"/>
-                            </Grid>
-                            <TextBlock Text="Deploy docs/feedback-worker/ to Cloudflare Workers with your GitHub PAT stored as a secret (never stored inside the exe) so users can submit issues directly without a GitHub account."
-                                       FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
-                        </StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="FEEDBACK &amp; BUG REPORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Have a feature request, bug report, or suggestion? Send feedback directly or open a GitHub issue."
+                                           FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Send Feedback" Style="{StaticResource PrimaryAccentButton}" Padding="14,6" FontSize="12" VerticalAlignment="Center" Click="OpenFeedback_Click"/>
+                        </Grid>
                     </Border>
 
                     <!-- Credits Area -->

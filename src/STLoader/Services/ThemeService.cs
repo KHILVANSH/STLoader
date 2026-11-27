@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 using STLoader.Models;
@@ -7,10 +9,22 @@ namespace STLoader.Services;
 
 /// <summary>
 /// Manages Dark / Light / SystemDefault themes and updates dynamic resource brushes,
-/// including the Image 4 Dark Mode neon palette and Image 3 layered wave gradients.
+/// including the Image 4 Dark Mode neon palette, Image 3 layered wave gradients, and DWM title bars.
 /// </summary>
 public static class ThemeService
 {
+    private const int DwmwaUseImmutableDarkMode = 20;
+    private const int DwmwaUseImmutableDarkModeLegacy = 19;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaTextColor = 36;
+
+    private static bool _titleBarHookRegistered;
+    private static bool _currentIsLight;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
     public static bool IsSystemLightTheme()
     {
         if (!OperatingSystem.IsWindows())
@@ -94,6 +108,66 @@ public static class ThemeService
             res["WaveBrush2"] = CreateWaveBrush("#18FF0099", "#241E90FF");
             res["WaveBrush3"] = CreateWaveBrush("#1600FF85", "#1C1E90FF");
             res["WaveBrush4"] = CreateWaveBrush("#141E90FF", "#1AFF0099");
+        }
+
+        _currentIsLight = isLight;
+        EnsureTitleBarClassHook();
+
+        foreach (Window win in app.Windows)
+            ApplyWindowTitleBar(win, isLight);
+    }
+
+    /// <summary>
+    /// Ensures every newly created Window gets the matching Dark (#0D0D0D black) or Light Windows title bar.
+    /// </summary>
+    private static void EnsureTitleBarClassHook()
+    {
+        if (_titleBarHookRegistered)
+            return;
+
+        _titleBarHookRegistered = true;
+        EventManager.RegisterClassHandler(
+            typeof(Window),
+            FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((s, _) =>
+            {
+                if (s is Window w)
+                    ApplyWindowTitleBar(w, _currentIsLight);
+            }));
+    }
+
+    public static void HookTitleBarOnSourceInitialized(Window window)
+    {
+        window.SourceInitialized += (_, _) => ApplyWindowTitleBar(window, _currentIsLight);
+    }
+
+    public static void ApplyWindowTitleBar(Window window, bool isLight)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            var useDark = isLight ? 0 : 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmutableDarkMode, ref useDark, sizeof(int));
+            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmutableDarkModeLegacy, ref useDark, sizeof(int));
+
+            // COLORREF format is 0x00BBGGRR: Dark caption #0D0D0D (black), Light caption #F4F7FB.
+            var captionColor = isLight ? 0x00FBF7F4 : 0x000D0D0D;
+            var textColor = isLight ? 0x002A170F : 0x00FFFFFF;
+            var borderColor = isLight ? 0x00E1D5CB : 0x002B221E;
+
+            _ = DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref captionColor, sizeof(int));
+            _ = DwmSetWindowAttribute(hwnd, DwmwaTextColor, ref textColor, sizeof(int));
+            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(int));
+        }
+        catch
+        {
+            // Older Windows 10 builds may not support caption/border color DWM attributes.
         }
     }
 

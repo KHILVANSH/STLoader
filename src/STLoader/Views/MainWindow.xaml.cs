@@ -19,6 +19,11 @@ namespace STLoader.Views;
 public partial class MainWindow : Window
 {
     private const int WmMouseHWheel = 0x020E;
+    private const int WmXButtonDown = 0x020B;
+    private const int WmXButtonUp = 0x020C;
+    private const int WmAppCommand = 0x0319;
+    private const int AppCmdBrowserBackward = 1;
+    private const int AppCmdBrowserForward = 2;
 
     private readonly MainViewModel _vm;
     private bool _compactWebViewReady;
@@ -26,10 +31,14 @@ public partial class MainWindow : Window
     private string? _cachedHlsScript;
     private double _targetStripOffset;
     private bool _isSmoothScrolling;
+    private long _lastMouseNavTick;
+    private int _lastViewportFirst = -1;
+    private int _lastViewportLast = -1;
 
     public MainWindow()
     {
         InitializeComponent();
+        ThemeService.HookTitleBarOnSourceInitialized(this);
         _vm = new MainViewModel();
         DataContext = _vm;
 
@@ -41,6 +50,10 @@ public partial class MainWindow : Window
             SearchBox.Focus();
             if (PresentationSource.FromVisual(this) is HwndSource src)
                 src.AddHook(WndProc);
+
+            var sv = FindVisualChild<ScrollViewer>(ResultsList);
+            if (sv is not null)
+                sv.ScrollChanged += ResultsList_ScrollChanged;
         };
         Closed += (_, _) =>
         {
@@ -62,7 +75,78 @@ public partial class MainWindow : Window
                 handled = true;
             }
         }
+        else if (msg == WmXButtonDown)
+        {
+            var xButton = (int)((wParam.ToInt64() >> 16) & 0xFFFF);
+            if (xButton is 1 or 2)
+            {
+                if (HandleMouseNavigationButton(isForward: xButton == 2))
+                {
+                    handled = true;
+                    return new IntPtr(1);
+                }
+            }
+        }
+        else if (msg == WmXButtonUp)
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+        else if (msg == WmAppCommand)
+        {
+            var cmd = (int)((lParam.ToInt64() >> 16) & 0x0FFF);
+            if (cmd is AppCmdBrowserBackward or AppCmdBrowserForward)
+            {
+                if (HandleMouseNavigationButton(isForward: cmd == AppCmdBrowserForward))
+                {
+                    handled = true;
+                    return new IntPtr(1);
+                }
+            }
+        }
         return IntPtr.Zero;
+    }
+
+    private bool HandleMouseNavigationButton(bool isForward)
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastMouseNavTick < 130)
+            return true;
+
+        _lastMouseNavTick = now;
+
+        if (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver)
+        {
+            StopWebViewVideo();
+            _vm.StepMedia(isForward ? 1 : -1);
+            return true;
+        }
+
+        if (!isForward)
+        {
+            if (_vm.IsConfirmOpen && !_vm.IsInstalling)
+            {
+                StopWebViewVideo();
+                _vm.CloseConfirmPanel();
+                FocusSelectedCardOrList();
+                return true;
+            }
+            if (_vm.IsSettingsTab || _vm.IsCategoriesTab || _vm.IsHistoryTab || _vm.IsLoadedTab)
+            {
+                _vm.ActiveTab = ViewTabMode.Search;
+                return true;
+            }
+        }
+        else
+        {
+            if (!_vm.IsConfirmOpen && _vm.SelectedGame is not null && _vm.ShowResultsGrid)
+            {
+                _vm.OpenConfirmFor(_vm.SelectedGame);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnNsfwPromptRequested(int filteredCount, string query)
@@ -90,34 +174,29 @@ public partial class MainWindow : Window
         if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
             return;
 
-        if (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver)
-        {
-            StopWebViewVideo();
-            _vm.StepMedia(e.ChangedButton == MouseButton.XButton1 ? -1 : 1);
+        if (HandleMouseNavigationButton(isForward: e.ChangedButton == MouseButton.XButton2))
             e.Handled = true;
-            return;
-        }
+    }
 
-        if (e.ChangedButton == MouseButton.XButton1)
-        {
-            if (_vm.IsConfirmOpen && !_vm.IsInstalling)
-            {
-                StopWebViewVideo();
-                _vm.CloseConfirmPanel();
-                FocusSelectedCardOrList();
-                e.Handled = true;
-            }
-            else if (_vm.IsSettingsTab || _vm.IsCategoriesTab || _vm.IsHistoryTab || _vm.IsLoadedTab)
-            {
-                _vm.ActiveTab = ViewTabMode.Search;
-                e.Handled = true;
-            }
-        }
-        else if (e.ChangedButton == MouseButton.XButton2 && !_vm.IsConfirmOpen && _vm.SelectedGame is not null)
-        {
-            _vm.OpenConfirmFor(_vm.SelectedGame);
-            e.Handled = true;
-        }
+    private void ResultsList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer sv || _vm.Results.Count == 0 || sv.ViewportHeight <= 0)
+            return;
+
+        const double estimatedRowHeight = 290.0;
+        var cols = EstimateGridColumns();
+        var firstRow = Math.Max(0, (int)Math.Floor(sv.VerticalOffset / estimatedRowHeight));
+        var lastRow = Math.Max(firstRow, (int)Math.Ceiling((sv.VerticalOffset + sv.ViewportHeight) / estimatedRowHeight));
+
+        var firstIdx = firstRow * cols;
+        var lastIdx = Math.Min(_vm.Results.Count - 1, (lastRow + 1) * cols - 1);
+
+        if (firstIdx == _lastViewportFirst && lastIdx == _lastViewportLast && e.ExtentHeightChange == 0)
+            return;
+
+        _lastViewportFirst = firstIdx;
+        _lastViewportLast = lastIdx;
+        _vm.UpdateViewportVirtualization(firstIdx, lastIdx);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -456,6 +535,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OpenCloudFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = _vm.GetOpenableCloudFolder();
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            _vm.CloudStatusMessage = "Pick a Cloud Sync Folder in Step 1 first.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+            _vm.CloudStatusMessage = $"Backup folder path: {folder}";
+        }
+    }
+
     private void OpenPrerequisites_Click(object sender, RoutedEventArgs e)
     {
         var items = PrerequisiteService.CheckAll(_vm.SteamPathDisplay);
@@ -634,5 +732,21 @@ public partial class MainWindow : Window
     {
         var usableWidth = Math.Max(176, ResultsList.ActualWidth - 28);
         return Math.Max(1, (int)(usableWidth / 176.0));
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed)
+                return typed;
+
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null)
+                return nested;
+        }
+        return null;
     }
 }

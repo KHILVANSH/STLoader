@@ -11,6 +11,7 @@ public sealed class GameItemViewModel : ObservableObject
 {
     private BitmapImage? _poster;
     private bool _posterAttempted;
+    private bool _isOffloadedSkeleton;
     private bool? _hasLua;
     private bool? _hasManifest;
     private bool _isInstalledInSteam;
@@ -69,8 +70,14 @@ public sealed class GameItemViewModel : ObservableObject
         {
             if (SetProperty(ref _poster, value))
             {
+                if (value is not null && _isOffloadedSkeleton)
+                {
+                    _isOffloadedSkeleton = false;
+                    OnPropertyChanged(nameof(IsOffloadedSkeleton));
+                }
                 OnPropertyChanged(nameof(HasPoster));
                 OnPropertyChanged(nameof(ShowPlaceholder));
+                OnPropertyChanged(nameof(ShowTextPlaceholder));
             }
         }
     }
@@ -81,12 +88,38 @@ public sealed class GameItemViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _posterAttempted, value))
+            {
                 OnPropertyChanged(nameof(ShowPlaceholder));
+                OnPropertyChanged(nameof(ShowTextPlaceholder));
+            }
+        }
+    }
+
+    public bool IsOffloadedSkeleton
+    {
+        get => _isOffloadedSkeleton;
+        set
+        {
+            if (SetProperty(ref _isOffloadedSkeleton, value))
+            {
+                OnPropertyChanged(nameof(ShowPlaceholder));
+                OnPropertyChanged(nameof(ShowTextPlaceholder));
+            }
         }
     }
 
     public bool HasPoster => Poster is not null;
-    public bool ShowPlaceholder => Poster is null;
+    public bool ShowPlaceholder => Poster is null && !IsOffloadedSkeleton;
+    public bool ShowTextPlaceholder => Poster is null && !IsOffloadedSkeleton;
+
+    public void OffloadPoster()
+    {
+        if (Poster is null && IsOffloadedSkeleton)
+            return;
+
+        Poster = null;
+        IsOffloadedSkeleton = true;
+    }
 
     public bool? HasLua
     {

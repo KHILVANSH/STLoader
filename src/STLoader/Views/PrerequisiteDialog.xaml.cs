@@ -22,6 +22,7 @@ public partial class PrerequisiteDialog : Window
     public PrerequisiteDialog(List<PrerequisiteItem> items, string? steamPath)
     {
         InitializeComponent();
+        ThemeService.HookTitleBarOnSourceInitialized(this);
         _items = items;
         _steamPath = steamPath;
         BindItems();

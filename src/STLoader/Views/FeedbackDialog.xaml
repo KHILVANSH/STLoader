@@ -29,7 +29,10 @@
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
             <TextBlock Text="Category:" Width="80" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
-            <ComboBox x:Name="KindCombo" Width="180" SelectedIndex="0" Background="{DynamicResource BgCard}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}">
+            <ComboBox x:Name="KindCombo"
+                      Style="{StaticResource ThemedCombo}"
+                      Width="190"
+                      SelectedIndex="0">
                 <ComboBoxItem Content="Feature Request" Tag="feature"/>
                 <ComboBoxItem Content="Bug Report" Tag="bug"/>
                 <ComboBoxItem Content="General Feedback" Tag="feedback"/>
@@ -87,32 +90,20 @@
             </Grid.ColumnDefinitions>
             <Button Grid.Column="0"
                     Content="Open GitHub Issues"
+                    Style="{StaticResource ToolButton}"
                     Padding="10,5"
-                    Background="{DynamicResource BgCard}"
-                    Foreground="{DynamicResource TextPrimary}"
-                    BorderBrush="{DynamicResource BorderDefault}"
-                    BorderThickness="1"
-                    Cursor="Hand"
                     Click="OpenGitHubIssues_Click"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button Content="Close"
+                        Style="{StaticResource ToolButton}"
                         Padding="12,5"
                         Margin="0,0,8,0"
-                        Background="{DynamicResource BgCard}"
-                        Foreground="{DynamicResource TextPrimary}"
-                        BorderBrush="{DynamicResource BorderDefault}"
-                        BorderThickness="1"
-                        Cursor="Hand"
                         Click="Close_Click"/>
                 <Button x:Name="SubmitBtn"
                         Content="Submit"
+                        Style="{StaticResource PrimaryAccentButton}"
                         Padding="14,5"
-                        Background="{DynamicResource AccentBrush}"
-                        Foreground="#FFFFFF"
-                        BorderBrush="{DynamicResource AccentBrush}"
-                        BorderThickness="1"
-                        FontWeight="SemiBold"
-                        Cursor="Hand"
+                        FontSize="12"
                         Click="Submit_Click"/>
             </StackPanel>
         </Grid>

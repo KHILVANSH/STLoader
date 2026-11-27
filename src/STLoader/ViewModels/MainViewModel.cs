@@ -20,11 +20,17 @@ public sealed class CategoryItemViewModel : ObservableObject
     public int TagId => Model.TagId;
     public string Name => Model.Name;
     public string Description => Model.Description;
+    public bool IsNsfwCategory => Model.IsNsfwCategory;
+    public bool ShowPreviewImage => !IsNsfwCategory && PreviewImage is not null;
 
     public BitmapImage? PreviewImage
     {
         get => _previewImage;
-        set => SetProperty(ref _previewImage, value);
+        set
+        {
+            if (SetProperty(ref _previewImage, value))
+                OnPropertyChanged(nameof(ShowPreviewImage));
+        }
     }
 }
 
@@ -121,6 +127,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isRepairBusy;
     private string _repairStatusMessage = "Run diagnostics to check Steam and SteamTools health.";
     private string _error54AppIdInput = string.Empty;
+    private CategoryDefinition? _activeCategory;
+    private CategoryDefinition? _pendingNsfwCategory;
+    private int _categoryOffset;
+    private bool _canLoadMore;
+    private bool _isLoadingMore;
 
     public event Action<int, string>? NsfwPromptRequested;
 
@@ -165,6 +176,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
         NextMediaCommand = new RelayCommand(_ => StepMedia(1), _ => ConfirmGame?.MediaItems.Count > 1);
         SelectCategoryCommand = new RelayCommand(p => { if (p is CategoryItemViewModel cat) _ = ExecuteCategorySearchAsync(cat); });
+        LoadMoreCommand = new RelayCommand(_ => _ = ExecuteLoadMoreAsync(), _ => CanLoadMore && !IsLoadingMore && !IsSearching);
         ToggleMediaExpandedCommand = new RelayCommand(_ => IsMediaExpanded = !IsMediaExpanded, _ => ConfirmGame?.HasMediaItems == true);
         DismissUpdateToastCommand = new RelayCommand(_ => IsUpdateToastVisible = false);
         DisableUpdateToastCommand = new RelayCommand(_ => { ShowUpdateToastNotifications = false; IsUpdateToastVisible = false; });
@@ -216,7 +228,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand PrevMediaCommand { get; }
     public RelayCommand NextMediaCommand { get; }
     public RelayCommand SelectCategoryCommand { get; }
+    public RelayCommand LoadMoreCommand { get; }
     public RelayCommand ToggleMediaExpandedCommand { get; }
+
+    public bool CanLoadMore
+    {
+        get => _canLoadMore;
+        set
+        {
+            if (SetProperty(ref _canLoadMore, value))
+                LoadMoreCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool IsLoadingMore
+    {
+        get => _isLoadingMore;
+        set
+        {
+            if (SetProperty(ref _isLoadingMore, value))
+                LoadMoreCommand.RaiseCanExecuteChanged();
+        }
+    }
     public RelayCommand DismissUpdateToastCommand { get; }
     public RelayCommand DisableUpdateToastCommand { get; }
     public RelayCommand RunDiagnosticsCommand { get; }
@@ -550,7 +583,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _isSearching, value))
+            {
                 OnPropertyChanged(nameof(ShowEmptyMessage));
+                LoadMoreCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
@@ -844,9 +880,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void EnableNsfwAndResearch()
     {
         ShowNsfwContent = true;
+        if (_pendingNsfwCategory is { } pendingCat)
+        {
+            _pendingNsfwCategory = null;
+            _ = ExecuteCategorySearchAsync(new CategoryItemViewModel(pendingCat));
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(SearchQuery))
         {
             TriggerImmediateSearch();
+        }
+    }
+
+    public string? GetOpenableCloudFolder()
+    {
+        var effective = EffectiveCloudRootDisplayOnly();
+        if (string.IsNullOrWhiteSpace(effective))
+            return null;
+
+        try
+        {
+            Directory.CreateDirectory(effective);
+            return effective;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -960,6 +1019,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void LoadInitialCachedView()
     {
+        _activeCategory = null;
+        CanLoadMore = false;
         var cached = _search.SearchLocalFirst(string.Empty, SelectedSort);
         ApplyResults(cached);
         StatusMessage = cached.Count > 0
@@ -1029,7 +1090,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task LoadCategoryPreviewsAsync()
     {
-        var tasks = Categories.Where(c => c.PreviewImage is null).Select(async cat =>
+        var tasks = Categories.Where(c => !c.IsNsfwCategory && c.PreviewImage is null && c.Model.PreviewAppId > 0).Select(async cat =>
         {
             var dummy = new GameResult
             {
@@ -1050,6 +1111,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ExecuteCategorySearchAsync(CategoryItemViewModel category)
     {
+        if (category.IsNsfwCategory && !_config.ShowNsfwContent)
+        {
+            _pendingNsfwCategory = category.Model;
+            NsfwPromptRequested?.Invoke(0, category.Name);
+            return;
+        }
+
+        _pendingNsfwCategory = null;
+        _activeCategory = category.Model;
+        _categoryOffset = 0;
+
         _activeTab = ViewTabMode.Search;
         OnPropertyChanged(nameof(ActiveTab));
         OnPropertyChanged(nameof(IsSearchTab));
@@ -1065,14 +1137,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _searchCts = cts;
 
         LoadingMessage = $"Looking for matching {category.Name} games...";
+        CanLoadMore = false;
         IsSearching = true;
 
         try
         {
-            var outcome = await Task.Run(() => _search.SearchByCategoryAsync(category.Model, SelectedSort, cts.Token), cts.Token);
+            var outcome = await Task.Run(() => _search.SearchByCategoryAsync(category.Model, SelectedSort, 0, 24, cts.Token), cts.Token);
             if (cts.IsCancellationRequested) return;
 
             ApplyResults(outcome.Results);
+            CanLoadMore = outcome.HasMore;
             IsNetworkOffline = outcome.NetworkOffline;
             StatusMessage = outcome.StatusMessage;
         }
@@ -1087,6 +1161,60 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task ExecuteLoadMoreAsync()
+    {
+        if (IsLoadingMore || IsSearching)
+            return;
+
+        var category = _activeCategory;
+        if (category is null)
+            return;
+
+        IsLoadingMore = true;
+        var nextOffset = _categoryOffset + 24;
+        StatusMessage = $"Loading more {category.Name} games...";
+
+        try
+        {
+            var ct = _searchCts?.Token ?? CancellationToken.None;
+            var outcome = await Task.Run(() => _search.SearchByCategoryAsync(category, SelectedSort, nextOffset, 24, ct), ct);
+            if (ct.IsCancellationRequested) return;
+
+            var existingIds = Results.Select(r => r.AppId).ToHashSet();
+            var addedItems = new List<GameItemViewModel>();
+            foreach (var model in outcome.Results)
+            {
+                if (!existingIds.Add(model.AppId))
+                    continue;
+
+                var vm = new GameItemViewModel(model, OnPerAppCloudRuleChanged);
+                if (_config.CloudBackup.PerAppRules.TryGetValue(model.AppId, out var rule))
+                    vm.SetCloudRulesSilent(rule.SyncSaves, rule.SyncAchievements, rule.SyncFiles);
+
+                Results.Add(vm);
+                addedItems.Add(vm);
+            }
+
+            _categoryOffset = nextOffset;
+            CanLoadMore = outcome.HasMore && addedItems.Count > 0;
+            StatusMessage = $"Category: {category.Name} ({Results.Count} games loaded)";
+
+            if (addedItems.Count > 0)
+            {
+                var enrichCt = _enrichCts?.Token ?? CancellationToken.None;
+                _ = EnrichVisibleItemsAsync(addedItems, enrichCt);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore.
+        }
+        finally
+        {
+            IsLoadingMore = false;
+        }
+    }
+
     private void ClearHistory()
     {
         _history.Clear();
@@ -1097,6 +1225,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void ReshuffleCurrent()
     {
+        if (ActiveTab == ViewTabMode.Search && string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
+        {
+            _ = ApplySortOrRefreshAsync();
+            return;
+        }
+
         if (Results.Count <= 1) return;
         var sorted = _search.SortResults(Results.Select(r => r.Model), SortMode.Random);
         ApplyResults(sorted);
@@ -1107,6 +1241,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (ActiveTab == ViewTabMode.History || ActiveTab == ViewTabMode.Loaded)
         {
+            CanLoadMore = false;
             var sortedLocal = _search.SortResults(Results.Select(r => r.Model), SelectedSort);
             ApplyResults(sortedLocal);
             return;
@@ -1115,9 +1250,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (ActiveTab is ViewTabMode.Settings or ViewTabMode.Categories)
             return;
 
+        if (_activeCategory is { } activeCat && string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
+        {
+            await ExecuteCategorySearchAsync(new CategoryItemViewModel(activeCat));
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
         {
-            LoadingMessage = "Looking for matching games...";
+            _activeCategory = null;
+            CanLoadMore = false;
+            LoadingMessage = SelectedSort == SortMode.Random
+                ? "Finding random Steam games..."
+                : "Looking for matching games...";
             IsSearching = true;
             try
             {
@@ -1235,12 +1380,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             IsSearching = false;
             IsNetworkOffline = false;
-            if (SelectedSort == SortMode.Relevance)
+            if (SelectedSort == SortMode.Relevance && _activeCategory is null)
                 LoadInitialCachedView();
             else
                 await ApplySortOrRefreshAsync();
             return;
         }
+
+        _activeCategory = null;
+        CanLoadMore = false;
 
         // Cancel pending poster/probe enrichments from prior grid immediately so they stop competing for CPU/network.
         _enrichCts?.Cancel();
@@ -1311,7 +1459,75 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowEmptyMessage));
         SelectedIndex = Results.Count > 0 ? 0 : -1;
 
-        _ = EnrichVisibleItemsAsync([.. Results], enrichCts.Token);
+        _ = EnrichVisibleItemsAsync([.. Results.Take(24)], enrichCts.Token);
+    }
+
+    /// <summary>
+    /// Releases off-screen card bitmaps into lightweight skeleton placeholders to keep memory and scroll lag low,
+    /// and re-hydrates cards cleanly from disk cache/network when scrolled back into view.
+    /// </summary>
+    public void UpdateViewportVirtualization(int firstVisibleIndex, int lastVisibleIndex)
+    {
+        if (Results.Count == 0 || firstVisibleIndex < 0 || lastVisibleIndex < firstVisibleIndex)
+            return;
+
+        const int bufferCards = 8;
+        var keepStart = Math.Max(0, firstVisibleIndex - bufferCards);
+        var keepEnd = Math.Min(Results.Count - 1, lastVisibleIndex + bufferCards);
+        var toReload = new List<GameItemViewModel>();
+
+        for (var i = 0; i < Results.Count; i++)
+        {
+            var item = Results[i];
+            if (i < keepStart || i > keepEnd)
+            {
+                if (item.HasPoster && !ReferenceEquals(item, ConfirmGame) && !ReferenceEquals(item, SelectedGame))
+                    item.OffloadPoster();
+            }
+            else if (item.IsOffloadedSkeleton)
+            {
+                item.IsOffloadedSkeleton = false;
+                if (!item.HasPoster)
+                    toReload.Add(item);
+            }
+        }
+
+        if (toReload.Count > 0)
+        {
+            var ct = _enrichCts?.Token ?? CancellationToken.None;
+            _ = ReloadViewportPostersAsync(toReload, ct);
+        }
+    }
+
+    private async Task ReloadViewportPostersAsync(List<GameItemViewModel> items, CancellationToken ct)
+    {
+        var tasks = items.Select(async item =>
+        {
+            if (ct.IsCancellationRequested || item.IsOffloadedSkeleton || item.HasPoster)
+                return;
+
+            var bmp = await _posters.GetPosterAsync(item.Model, ct);
+            if (ct.IsCancellationRequested || item.IsOffloadedSkeleton)
+                return;
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                if (!item.IsOffloadedSkeleton)
+                {
+                    item.Poster = bmp;
+                    item.PosterAttempted = true;
+                }
+            });
+        });
+
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore cancelled scroll batch.
+        }
     }
 
     private async Task EnrichVisibleItemsAsync(List<GameItemViewModel> items, CancellationToken ct)

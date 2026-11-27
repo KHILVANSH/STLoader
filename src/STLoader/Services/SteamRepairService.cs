@@ -101,7 +101,9 @@ public sealed partial class SteamRepairService
         // Validate loaded .lua scripts & missing manifest refs
         var corruptLuas = new List<string>();
         var missingAddAppId = new List<string>();
-        var missingManifestRefs = new List<string>();
+        var missingGameManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var missingRedistManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var configDepotDir = Path.Combine(steamRoot, "config", "depotcache");
 
         if (Directory.Exists(stPluginDir))
         {
@@ -125,9 +127,17 @@ public sealed partial class SteamRepairService
 
                 foreach (Match m in SetManifestIdRegex().Matches(text))
                 {
-                    var mf = $"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest";
-                    if (!File.Exists(Path.Combine(depotCacheDir, mf)))
-                        missingManifestRefs.Add(mf);
+                    var depotStr = m.Groups[1].Value;
+                    var mf = $"{depotStr}_{m.Groups[2].Value}.manifest";
+                    var inDepot = File.Exists(Path.Combine(depotCacheDir, mf));
+                    var inConfigDepot = File.Exists(Path.Combine(configDepotDir, mf));
+                    if (!inDepot && !inConfigDepot)
+                    {
+                        if (IsSharedRedistDepot(depotStr))
+                            missingRedistManifests.Add(mf);
+                        else
+                            missingGameManifests.Add(mf);
+                    }
                 }
             }
         }
@@ -138,11 +148,16 @@ public sealed partial class SteamRepairService
                 ? "All stplug-in .lua scripts look valid"
                 : $"Corrupt: {corruptLuas.Count}, Missing addappid(): {missingAddAppId.Count}"));
 
+        var manifestSummary = (missingGameManifests.Count, missingRedistManifests.Count) switch
+        {
+            (0, 0) => "All referenced .manifest files exist in depotcache",
+            (0, > 0) => $"All game manifests present ({missingRedistManifests.Count} shared Steamworks redist ref(s) handled by Steam)",
+            _ => $"{missingGameManifests.Count} game manifest(s) missing ({string.Join(", ", missingGameManifests.Take(4))})"
+        };
+
         checks.Add(new DiagnosticCheck("Manifest References",
-            missingManifestRefs.Count == 0,
-            missingManifestRefs.Count == 0
-                ? "All referenced .manifest files exist in depotcache"
-                : $"{missingManifestRefs.Count} referenced manifest(s) missing ({string.Join(", ", missingManifestRefs.Take(4))})"));
+            missingGameManifests.Count == 0,
+            manifestSummary));
 
         // Corrupt manifests in depotcache
         var corruptManifests = new List<string>();
@@ -286,23 +301,45 @@ public sealed partial class SteamRepairService
                 }
 
                 var text = Encoding.UTF8.GetString(bytes);
-                var rawBase = _config.SourceUrls.ManifestHubRawBase.Replace("{appId}", appId.ToString()).TrimEnd('/');
                 foreach (Match m in SetManifestIdRegex().Matches(text))
                 {
-                    var mfName = $"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest";
+                    var depotStr = m.Groups[1].Value;
+                    var mfName = $"{depotStr}_{m.Groups[2].Value}.manifest";
                     var mfTarget = Path.Combine(depotCacheDir, mfName);
-                    if (File.Exists(mfTarget)) continue;
+                    var configMfTarget = Path.Combine(configDepotDir, mfName);
 
-                    var mfUrl = $"{rawBase}/{mfName}";
-                    var res = await _http.GetAsync(mfUrl, ct).ConfigureAwait(false);
-                    if (res.Success && res.Bytes is not null && ArtifactValidator.Validate(mfName, res.Bytes).IsValid)
+                    if (File.Exists(mfTarget))
                     {
-                        await File.WriteAllBytesAsync(mfTarget, res.Bytes, ct).ConfigureAwait(false);
+                        if (Directory.Exists(configDepotDir) && !File.Exists(configMfTarget))
+                        {
+                            File.Copy(mfTarget, configMfTarget, overwrite: false);
+                            details.Add($"Synced manifest {mfName} to config\\depotcache");
+                            fixedCount++;
+                        }
+                        continue;
+                    }
+
+                    if (File.Exists(configMfTarget))
+                    {
+                        File.Copy(configMfTarget, mfTarget, overwrite: false);
+                        details.Add($"Restored manifest {mfName} from config\\depotcache");
+                        fixedCount++;
+                        continue;
+                    }
+
+                    var fetchedBytes = await TryFetchMissingManifestAsync(appId, depotStr, mfName, ct).ConfigureAwait(false);
+                    if (fetchedBytes is not null)
+                    {
+                        await File.WriteAllBytesAsync(mfTarget, fetchedBytes, ct).ConfigureAwait(false);
                         if (Directory.Exists(configDepotDir))
-                            await File.WriteAllBytesAsync(Path.Combine(configDepotDir, mfName), res.Bytes, ct).ConfigureAwait(false);
+                            await File.WriteAllBytesAsync(configMfTarget, fetchedBytes, ct).ConfigureAwait(false);
 
                         details.Add($"Fetched missing manifest {mfName}");
                         fixedCount++;
+                    }
+                    else if (!IsSharedRedistDepot(depotStr))
+                    {
+                        details.Add($"Manifest {mfName} not hosted in upstream mirrors (may require re-loading latest Lua)");
                     }
                 }
             }
@@ -313,6 +350,28 @@ public sealed partial class SteamRepairService
             true,
             fixedCount > 0 ? $"Fixed {fixedCount} SteamTools artifact issue(s)." : "All SteamTools Lua & manifest files are already healthy.",
             details);
+    }
+
+    public static bool IsSharedRedistDepot(string depotIdText) =>
+        int.TryParse(depotIdText, out var depotId) && depotId is >= 228980 and <= 228999;
+
+    private async Task<byte[]?> TryFetchMissingManifestAsync(int appId, string depotId, string mfName, CancellationToken ct)
+    {
+        var candidateBranches = new List<string> { appId.ToString() };
+        if (!string.Equals(depotId, appId.ToString(), StringComparison.OrdinalIgnoreCase))
+            candidateBranches.Add(depotId);
+        if (IsSharedRedistDepot(depotId) && !candidateBranches.Contains("228980", StringComparer.Ordinal))
+            candidateBranches.Add("228980");
+
+        foreach (var branch in candidateBranches)
+        {
+            var rawBase = _config.SourceUrls.ManifestHubRawBase.Replace("{appId}", branch).TrimEnd('/');
+            var res = await _http.GetAsync($"{rawBase}/{mfName}", ct).ConfigureAwait(false);
+            if (res.Success && res.Bytes is not null && ArtifactValidator.Validate(mfName, res.Bytes).IsValid)
+                return res.Bytes;
+        }
+
+        return null;
     }
 
     public RepairActionResult ClearSteamAppAndWebCache(bool stopSteamFirst = true)

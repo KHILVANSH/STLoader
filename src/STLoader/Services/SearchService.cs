@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using STLoader.Models;
@@ -11,7 +12,8 @@ public sealed record SearchOutcome(
     bool NetworkOffline,
     string StatusMessage,
     int FilteredNsfwCount = 0,
-    bool QueryLooksNsfw = false);
+    bool QueryLooksNsfw = false,
+    bool HasMore = false);
 
 /// <summary>
 /// Debounced game search: local cache first, remote fallback across Steam Store,
@@ -64,9 +66,22 @@ public sealed partial class SearchService
         new CategoryDefinition { TagId = 699, Name = "Racing", PreviewAppId = 1551360, Description = "Arcade motorsport, open-world driving, drifting, and track competitions." },
         new CategoryDefinition { TagId = 1667, Name = "Horror", PreviewAppId = 2050650, Description = "Atmospheric tension, psychological dread, and survival horror." },
         new CategoryDefinition { TagId = 3859, Name = "Multiplayer", PreviewAppId = 553850, Description = "Online PvP, competitive arenas, and squad-based co-op experiences." },
+        new CategoryDefinition { TagId = 1685, Name = "Co-op", PreviewAppId = 1426210, Description = "Online and local co-operative campaigns built for playing together." },
+        new CategoryDefinition { TagId = 1663, Name = "FPS & Shooter", PreviewAppId = 782330, Description = "First-person and tactical shooters with high-impact gunplay." },
         new CategoryDefinition { TagId = 1695, Name = "Open World", PreviewAppId = 1091500, Description = "Vast non-linear sandboxes built for seamless exploration." },
         new CategoryDefinition { TagId = 1662, Name = "Survival", PreviewAppId = 892970, Description = "Scavenging, base building, crafting, and enduring hostile worlds." },
-        new CategoryDefinition { TagId = 4182, Name = "Singleplayer", PreviewAppId = 292030, Description = "Curated solo campaigns crafted for uninterrupted one-player immersion." }
+        new CategoryDefinition { TagId = 4182, Name = "Singleplayer", PreviewAppId = 292030, Description = "Curated solo campaigns crafted for uninterrupted one-player immersion." },
+        new CategoryDefinition { TagId = 1716, Name = "Roguelike", PreviewAppId = 1145360, Description = "Procedural runs, permadeath stakes, and replayable build synergies." },
+        new CategoryDefinition { TagId = 4085, Name = "Anime", PreviewAppId = 1687950, Description = "Stylized JRPGs, visual adventures, and Japanese anime aesthetics." },
+        new CategoryDefinition { TagId = 1664, Name = "Puzzle", PreviewAppId = 620, Description = "Brain-teasing logic chambers, spatial mechanics, and mysteries." },
+        new CategoryDefinition { TagId = 3942, Name = "Sci-Fi", PreviewAppId = 1328670, Description = "Space operas, cyberpunk futures, and futuristic worlds." },
+        new CategoryDefinition { TagId = 1625, Name = "Platformer", PreviewAppId = 504230, Description = "Precision jumping, side-scrolling worlds, and movement challenges." },
+        new CategoryDefinition { TagId = 1743, Name = "Fighting", PreviewAppId = 1364780, Description = "Competitive 1v1 fighters, martial arts arenas, and combo mastery." },
+        new CategoryDefinition { TagId = 3810, Name = "Sandbox", PreviewAppId = 105600, Description = "Open-ended creativity, building tools, and player-driven worlds." },
+        new CategoryDefinition { TagId = 701, Name = "Sports", PreviewAppId = 252950, Description = "Competitive athletics, stadium matches, and arcade sports." },
+        new CategoryDefinition { TagId = 12095, Name = "NSFW / Adult Only", PreviewAppId = 0, IsNsfwCategory = true, Description = "18+ mature sexual content titles (requires NSFW setting enabled)." },
+        new CategoryDefinition { TagId = 9130, Name = "Hentai / Adult Anime", PreviewAppId = 0, IsNsfwCategory = true, Description = "18+ adult anime and visual novel titles (requires NSFW setting enabled)." },
+        new CategoryDefinition { TagId = 6650, Name = "Nudity & Mature", PreviewAppId = 0, IsNsfwCategory = true, Description = "Mature themes with explicit nudity (requires NSFW setting enabled)." }
     ];
 
     public List<GameResult> SearchLocalFirst(string rawQuery, SortMode sortMode = SortMode.Relevance)
@@ -168,10 +183,33 @@ public sealed partial class SearchService
             fallbackNsfw, queryNsfw);
     }
 
-    public async Task<SearchOutcome> SearchByCategoryAsync(CategoryDefinition category, SortMode sortMode = SortMode.Relevance, CancellationToken ct = default)
+    public Task<SearchOutcome> SearchByCategoryAsync(CategoryDefinition category, SortMode sortMode = SortMode.Relevance, CancellationToken ct = default) =>
+        SearchByCategoryAsync(category, sortMode, startOffset: 0, pageSize: 24, ct);
+
+    public async Task<SearchOutcome> SearchByCategoryAsync(
+        CategoryDefinition category,
+        SortMode sortMode,
+        int startOffset,
+        int pageSize = 24,
+        CancellationToken ct = default)
     {
-        var cacheKey = $"__cat_{category.TagId}";
-        var (cached, isFresh) = _cache.TryGetSearchResults(cacheKey, _config.SearchCacheTtlMinutes);
+        if (category.IsNsfwCategory && !_config.ShowNsfwContent)
+        {
+            return new SearchOutcome(
+                [],
+                FromCacheOnly: false,
+                NetworkOffline: false,
+                $"Category '{category.Name}' contains 18+ NSFW games and is currently hidden.",
+                FilteredNsfwCount: 1,
+                QueryLooksNsfw: true,
+                HasMore: false);
+        }
+
+        pageSize = Math.Clamp(pageSize, 12, 48);
+        var cacheKey = $"__cat_{category.TagId}_{startOffset}_{pageSize}_{(int)sortMode}";
+        var (cached, isFresh) = startOffset == 0 && sortMode != SortMode.Random
+            ? _cache.TryGetSearchResults(cacheKey, _config.SearchCacheTtlMinutes)
+            : (null, false);
 
         if (isFresh && cached is { Count: > 0 })
         {
@@ -180,39 +218,73 @@ public sealed partial class SearchService
             var (visibleCached, nsfwCached) = ApplyNsfwFilter(cached);
             var sortedCached = SortResults(visibleCached, sortMode);
             return new SearchOutcome(sortedCached, true, false,
-                $"Category: {category.Name} ({sortedCached.Count} cached)", nsfwCached);
+                $"Category: {category.Name} ({sortedCached.Count} games)", nsfwCached, category.IsNsfwCategory,
+                HasMore: cached.Count >= pageSize);
         }
 
-        var url = _config.SourceUrls.SteamCategorySearch.Replace("{tagId}", category.TagId.ToString());
+        var url = BuildCategoryPageUrl(category.TagId, sortMode, startOffset, pageSize);
         var res = await _http.GetAsync(url, ct).ConfigureAwait(false);
 
         if (res.Success && res.Bytes is not null)
         {
-            var parsed = ParseSteamCategoryJson(res.Bytes, category.Name);
+            var parsed = ParseSteamCategoryJson(res.Bytes, category.Name, pageSize);
             if (parsed.Count > 0)
             {
                 MarkInstalled(parsed);
-                await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
-                _cache.SaveSearchResults(cacheKey, parsed);
+                if (!category.IsNsfwCategory)
+                    await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
+                if (startOffset == 0 && sortMode != SortMode.Random)
+                    _cache.SaveSearchResults(cacheKey, parsed);
+                else
+                    _cache.UpsertCatalog(parsed);
+
                 var (visible, nsfwCount) = ApplyNsfwFilter(parsed);
                 var sorted = SortResults(visible, sortMode);
                 return new SearchOutcome(sorted, false, false,
-                    $"Category: {category.Name} ({sorted.Count} games)", nsfwCount);
+                    $"Category: {category.Name} ({sorted.Count} games loaded)", nsfwCount, category.IsNsfwCategory,
+                    HasMore: parsed.Count >= Math.Max(8, pageSize - 4));
             }
         }
 
+        // For NSFW or specialized tags where Steam tag API returns 0 anonymously, fall back to text/SteamDB search on page 0.
+        if (startOffset == 0 && category.IsNsfwCategory)
+        {
+            var fallbackSearch = await SearchAsync(category.Name.Split('/')[0].Trim(), sortMode, ct).ConfigureAwait(false);
+            if (fallbackSearch.Results.Count > 0)
+                return fallbackSearch with { HasMore = false };
+        }
+
         var offline = !res.Success && res.FailureKind == NetworkFailureKind.OfflineOrBlocked;
-        var fallback = cached ?? _cache.GetRecentCatalog(24);
+        var fallback = startOffset == 0 ? (cached ?? _cache.GetRecentCatalog(24)) : [];
         MarkInstalled(fallback);
         var (visibleFallback, nsfwFb) = ApplyNsfwFilter(fallback);
         return new SearchOutcome(SortResults(visibleFallback, sortMode), true, offline,
             offline
                 ? $"Network unavailable — showing cached games for {category.Name}"
-                : $"Category {category.Name}: no remote matches",
-            nsfwFb);
+                : startOffset > 0 ? $"No more games found in {category.Name}." : $"Category {category.Name}: no remote matches",
+            nsfwFb,
+            category.IsNsfwCategory,
+            HasMore: false);
     }
 
-    public List<GameResult> ParseSteamCategoryJson(byte[] jsonBytes, string categoryName)
+    public string BuildCategoryPageUrl(int tagId, SortMode sortMode, int startOffset, int pageSize)
+    {
+        var baseUrl = _config.SourceUrls.SteamCategorySearch.Replace("{tagId}", tagId.ToString());
+        var effectiveStart = sortMode == SortMode.Random && startOffset == 0
+            ? RandomNumberGenerator.GetInt32(0, 120)
+            : startOffset;
+
+        var sortParam = sortMode switch
+        {
+            SortMode.Newest => "&sort_by=Released_DESC",
+            SortMode.Top => "&sort_by=Reviews_DESC",
+            _ => string.Empty
+        };
+
+        return $"{baseUrl}{sortParam}&start={effectiveStart}&count={pageSize}";
+    }
+
+    public List<GameResult> ParseSteamCategoryJson(byte[] jsonBytes, string categoryName, int maxItems = 36)
     {
         var list = new List<GameResult>();
         try
@@ -243,7 +315,7 @@ public sealed partial class SearchService
             _logger.Warn("SEARCH", $"Category JSON parse error: {ex.Message}");
         }
 
-        return list.DistinctBy(g => g.AppId).Take(36).ToList();
+        return list.DistinctBy(g => g.AppId).Take(maxItems).ToList();
     }
 
     public async Task<SearchOutcome> BrowseBySortAsync(SortMode sortMode, CancellationToken ct = default)
@@ -255,6 +327,28 @@ public sealed partial class SearchService
             var (vis, nsfw) = ApplyNsfwFilter(cached);
             return new SearchOutcome(vis, FromCacheOnly: true, NetworkOffline: false,
                 $"Showing {vis.Count} cached games", nsfw);
+        }
+
+        // For Random sort, sample a truly random page offset from Steam's full catalog instead of the same 30 featured titles.
+        if (sortMode == SortMode.Random)
+        {
+            var randomStart = RandomNumberGenerator.GetInt32(0, 1200);
+            var randomUrl = $"https://store.steampowered.com/search/results/?category1=998&start={randomStart}&count=36&json=1";
+            var randRes = await _http.GetAsync(randomUrl, ct).ConfigureAwait(false);
+            if (randRes.Success && randRes.Bytes is not null)
+            {
+                var parsedRandom = ParseSteamCategoryJson(randRes.Bytes, "Random", 36);
+                if (parsedRandom.Count > 0)
+                {
+                    await CheckNsfwMetadataAsync(parsedRandom, ct).ConfigureAwait(false);
+                    _cache.UpsertCatalog(parsedRandom);
+                    var (visRand, nsfwRand) = ApplyNsfwFilter(parsedRandom);
+                    var shuffled = SortResults(visRand, SortMode.Random);
+                    MarkInstalled(shuffled);
+                    return new SearchOutcome(shuffled, FromCacheOnly: false, NetworkOffline: false,
+                        $"Showing {shuffled.Count} random games (pool offset {randomStart})", nsfwRand, HasMore: true);
+                }
+            }
         }
 
         var url = _config.SourceUrls.SteamFeaturedCategories;
@@ -420,7 +514,7 @@ public sealed partial class SearchService
         var copy = new List<GameResult>(list);
         for (var i = copy.Count - 1; i > 0; i--)
         {
-            var j = Random.Shared.Next(i + 1);
+            var j = RandomNumberGenerator.GetInt32(i + 1);
             (copy[i], copy[j]) = (copy[j], copy[i]);
         }
         return copy;
