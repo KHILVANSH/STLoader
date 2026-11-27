@@ -113,7 +113,9 @@ public sealed class GameMetadata
     public DateTimeOffset? ReleaseDateUtc { get; set; }
     public int RecommendationsCount { get; set; }
     public int MetacriticScore { get; set; }
+    public int RequiredAge { get; set; }
     public List<int> ContentDescriptorIds { get; set; } = [];
+    public string? ContentDescriptorNotes { get; set; }
     public bool IsNsfw { get; set; }
     public string? TrailerUrl { get; set; }
     public string? TrailerThumbnailUrl { get; set; }

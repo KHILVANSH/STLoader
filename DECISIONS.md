@@ -13,12 +13,15 @@ This document records every assumption and pragmatic technical choice made while
 - **Search By Category**: `SearchService.GetCuratedCategories()` + `SearchByCategoryAsync()` queries `store.steampowered.com/search/results/?tags={tagId}&category1=998&json=1`, parsing AppIDs and titles directly while displaying tinted header preview cards with category explanations.
 
 ## 3. NSFW Content Filtering
-- **Off by Default**: `AppConfig.ShowNsfwContent` defaults to `false`. `NsfwFilterService` inspects Steam `content_descriptors.ids` (`3` = Adult Only Sexual Content, `4` = Frequent Nudity/Sexual Content) — leaving normal M-rated games (`5` / `1` / `2`) visible — plus explicit adult query/title terms.
-- When NSFW results are filtered out (or an explicit NSFW query yields 0 safe results), `NsfwPromptDialog` offers to toggle `ShowNsfwContent` ON and re-run the search.
+- **Off by Default**: `AppConfig.ShowNsfwContent` defaults to `false`. `SearchService.CheckNsfwMetadataAsync` checks all search/category candidates via `MetadataService` (`appdetails` `content_descriptors.ids` `3`/`4`, `content_descriptors.notes`, and ESRB `AO` ratings) **before** rendering `Results` — catching titles like `HuniePop` and `A Secret Stay With : Veronica` even when Steam sets `required_age: 0` and titles lack explicit keywords.
+- When NSFW results are filtered out (or an explicit NSFW query yields 0 visible results), `NsfwPromptDialog` asks whether to enable `ShowNsfwContent`; choosing "Keep Hidden" keeps all NSFW items excluded from the grid.
 
-## 4. Media Carousel, Large Lightbox & Mouse Navigation
-- **Single Prev/Next Pair + Expand**: Kept one large `< Previous` / `Next >` button pair below the thumbnail strip plus an `Expand Larger` lightbox modal (`1040x680` max) for both screenshots and `WebView2` + `hls.min.js` trailer playback.
-- **Mouse Navigation**: Hooked `PreviewMouseDown` (`XButton1`/`XButton2`), `PreviewMouseWheel` over `MediaStripScroll`, and `WM_MOUSEHWHEEL` (`0x020E`) for mouse side-scroll and back/forward navigation.
+## 4. Media Carousel, Large Lightbox, Slider Sync & Mouse Navigation
+- **Single Prev/Next Pair + Counter + Expand**: Kept one large `< Previous` / `Next >` button pair with an active index counter (`e.g. 2 / 8`) below the thumbnail strip plus an `Expand Larger` lightbox modal (`1040x680` max) for both screenshots and `WebView2` + `hls.min.js` trailer playback.
+- **Smooth Slider Tracking & Mouse Navigation**: Clicking `< Previous` / `Next >` smoothly animates `MediaStripScroll` to center the selected thumbnail; mouse `XButton1`/`XButton2` steps Prev/Next, and `PreviewMouseWheel` / `WM_MOUSEHWHEEL` (`0x020E`) drives a 60fps damped `CompositionTarget.Rendering` scroll ease instead of abrupt jumps.
+
+## 5. Feedback System Architecture (Option 2 Serverless Proxy)
+- Added `FeedbackDialog` + `FeedbackService` posting sanitized feedback/diagnostics to `FeedbackEndpointUrl`, paired with a ready-to-deploy Cloudflare Worker template in `docs/feedback-worker/worker.js`. The Fine-Grained GitHub PAT (`issues:write`) is kept exclusively in Cloudflare Worker secrets (`wrangler secret put GITHUB_TOKEN`) and never embedded in the public repository or compiled executable.
 
 ## 5. Prerequisites, Updates, Toast, Cloud Sync & Credits
 - **First-Load Prerequisites**: Checks `.NET 8.0 Desktop Runtime (x64)`, `Steam Client`, `SteamTools`, and `Edge WebView2 Runtime`, prompting with official download links or close option if any are missing.

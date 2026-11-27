@@ -106,7 +106,7 @@ public sealed partial class SearchService
         {
             var localMerged = MergeAndRank(rawQuery, cachedResults.Concat(catalogMatches), sortMode);
             MarkInstalled(localMerged);
-            await CheckNsfwMetadataForTopMatchesAsync(localMerged, rawQuery, ct).ConfigureAwait(false);
+            await CheckNsfwMetadataAsync(localMerged, ct).ConfigureAwait(false);
             var (visibleCached, nsfwCachedCount) = ApplyNsfwFilter(localMerged);
             _logger.Info("SEARCH", $"Cache hit for '{cleaned}' ({visibleCached.Count} visible, {nsfwCachedCount} nsfw filtered)");
             return new SearchOutcome(visibleCached, FromCacheOnly: true, NetworkOffline: false,
@@ -138,7 +138,7 @@ public sealed partial class SearchService
         {
             var merged = MergeAndRank(rawQuery, remoteItems.Concat(catalogMatches), sortMode);
             MarkInstalled(merged);
-            await CheckNsfwMetadataForTopMatchesAsync(merged, rawQuery, ct).ConfigureAwait(false);
+            await CheckNsfwMetadataAsync(merged, ct).ConfigureAwait(false);
             _cache.SaveSearchResults(cleaned, merged);
             var (visible, nsfwCount) = ApplyNsfwFilter(merged);
             _logger.Info("SEARCH", $"Remote search for '{cleaned}' returned {visible.Count} visible ({nsfwCount} nsfw filtered)");
@@ -148,6 +148,7 @@ public sealed partial class SearchService
 
         var fallback = MergeAndRank(rawQuery, (cachedResults ?? []).Concat(catalogMatches), sortMode);
         MarkInstalled(fallback);
+        await CheckNsfwMetadataAsync(fallback, ct).ConfigureAwait(false);
         var (visibleFallback, fallbackNsfw) = ApplyNsfwFilter(fallback);
 
         if (!anySourceSucceeded)
@@ -175,6 +176,7 @@ public sealed partial class SearchService
         if (isFresh && cached is { Count: > 0 })
         {
             MarkInstalled(cached);
+            await CheckNsfwMetadataAsync(cached, ct).ConfigureAwait(false);
             var (visibleCached, nsfwCached) = ApplyNsfwFilter(cached);
             var sortedCached = SortResults(visibleCached, sortMode);
             return new SearchOutcome(sortedCached, true, false,
@@ -190,6 +192,7 @@ public sealed partial class SearchService
             if (parsed.Count > 0)
             {
                 MarkInstalled(parsed);
+                await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
                 _cache.SaveSearchResults(cacheKey, parsed);
                 var (visible, nsfwCount) = ApplyNsfwFilter(parsed);
                 var sorted = SortResults(visible, sortMode);
@@ -261,6 +264,7 @@ public sealed partial class SearchService
             var parsed = ParseFeaturedCategories(res.Bytes, sortMode);
             if (parsed.Count > 0)
             {
+                await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
                 _cache.UpsertCatalog(parsed);
                 var (vis, nsfw) = ApplyNsfwFilter(parsed);
                 var sorted = SortResults(vis, sortMode);
@@ -351,8 +355,12 @@ public sealed partial class SearchService
         var list = items.ToList();
         foreach (var item in list)
         {
-            if (!item.IsNsfw && NsfwFilterService.IsGameNsfw(item))
-                item.IsNsfw = true;
+            if (!item.IsNsfw)
+            {
+                var cachedMeta = _cache.TryGetMetadata(item.AppId, _config.MetadataCacheTtlMinutes, allowStale: true);
+                if (NsfwFilterService.IsGameNsfw(item, cachedMeta))
+                    item.IsNsfw = true;
+            }
         }
 
         if (_config.ShowNsfwContent)
@@ -362,27 +370,49 @@ public sealed partial class SearchService
         return (visible, list.Count - visible.Count);
     }
 
-    private async Task CheckNsfwMetadataForTopMatchesAsync(List<GameResult> items, string rawQuery, CancellationToken ct)
+    private async Task CheckNsfwMetadataAsync(List<GameResult> items, CancellationToken ct)
     {
         if (_config.ShowNsfwContent || _metadata is null || items.Count == 0)
             return;
 
-        // Only probe top few matches or exact AppID when NSFW check isn't already known.
-        var toCheck = items.Take(NsfwFilterService.IsQueryExplicitlyNsfw(rawQuery) ? 5 : 3).ToList();
-        foreach (var item in toCheck)
+        using var throttle = new SemaphoreSlim(8, 8);
+        var tasks = items.Select(async item =>
         {
-            if (item.IsNsfw) continue;
+            if (item.IsNsfw) return;
+
             var meta = _cache.TryGetMetadata(item.AppId, _config.MetadataCacheTtlMinutes, allowStale: true);
-            if (meta is null && TitleNormalizer.TryExtractAppId(rawQuery) == item.AppId)
+            if (meta is null)
             {
-                meta = await _metadata.GetMetadataAsync(item.AppId, ct).ConfigureAwait(false);
+                await throttle.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    meta = await _metadata.GetMetadataAsync(item.AppId, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    throttle.Release();
+                }
             }
 
-            if (meta is not null && NsfwFilterService.IsGameNsfw(item, meta))
+            if (meta is not null)
             {
-                item.IsNsfw = true;
+                if (NsfwFilterService.IsGameNsfw(item, meta))
+                    item.IsNsfw = true;
+                if (string.IsNullOrWhiteSpace(item.HeaderImageUrl) && !string.IsNullOrWhiteSpace(meta.HeaderImageUrl))
+                    item.HeaderImageUrl = meta.HeaderImageUrl;
+                if (item.RecommendationsCount == 0 && meta.RecommendationsCount > 0)
+                    item.RecommendationsCount = meta.RecommendationsCount;
+                if (item.MetacriticScore == 0 && meta.MetacriticScore > 0)
+                    item.MetacriticScore = meta.MetacriticScore;
+                if (!item.ReleaseDateUtc.HasValue && meta.ReleaseDateUtc.HasValue)
+                {
+                    item.ReleaseDateUtc = meta.ReleaseDateUtc;
+                    item.ReleaseDateText = meta.ReleaseDateText;
+                }
             }
-        }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     private static List<GameResult> ShuffleCopy(List<GameResult> list)

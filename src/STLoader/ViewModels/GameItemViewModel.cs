@@ -200,6 +200,7 @@ public sealed class GameItemViewModel : ObservableObject
                 OnPropertyChanged(nameof(ActiveMediaItem));
                 OnPropertyChanged(nameof(IsActiveMediaVideo));
                 OnPropertyChanged(nameof(IsActiveMediaScreenshot));
+                OnPropertyChanged(nameof(MediaCounterText));
             }
         }
     }
@@ -208,6 +209,11 @@ public sealed class GameItemViewModel : ObservableObject
         SelectedMediaIndex >= 0 && SelectedMediaIndex < MediaItems.Count
             ? MediaItems[SelectedMediaIndex]
             : null;
+
+    public string MediaCounterText =>
+        SelectedMediaIndex >= 0 && MediaItems.Count > 0
+            ? $"{SelectedMediaIndex + 1} / {MediaItems.Count}"
+            : string.Empty;
 
     public bool HasMediaItems => MediaItems.Count > 0;
     public bool IsActiveMediaVideo => ActiveMediaItem?.IsVideo == true;
@@ -227,6 +233,7 @@ public sealed class GameItemViewModel : ObservableObject
         OnPropertyChanged(nameof(ActiveMediaItem));
         OnPropertyChanged(nameof(IsActiveMediaVideo));
         OnPropertyChanged(nameof(IsActiveMediaScreenshot));
+        OnPropertyChanged(nameof(MediaCounterText));
     }
 
     public string? HistoryActionLabel

@@ -85,6 +85,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly CloudSaveService _cloudSync;
     private readonly UpdateService _updater;
     private readonly SteamRepairService _repair;
+    private readonly FeedbackService _feedback;
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _enrichCts;
@@ -148,6 +149,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _cloudSync = new CloudSaveService(_config, _backups, _logger);
         _updater = new UpdateService(_config, _http, _logger);
         _repair = new SteamRepairService(_config, _http, _backups, _logger, downloadDir);
+        _feedback = new FeedbackService(_config, _logger);
 
         AddToSteamCommand = new RelayCommand(_ => _ = ExecuteInstallAsync(), _ => CanInstall);
         UnloadFromSteamCommand = new RelayCommand(_ => _ = ExecuteUnloadAsync(), _ => CanUnload);
@@ -255,6 +257,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get => _error54AppIdInput;
         set => SetProperty(ref _error54AppIdInput, value);
+    }
+
+    public AppConfig ConfigModel => _config;
+    public FeedbackService Feedback => _feedback;
+
+    public string FeedbackEndpointUrl
+    {
+        get => _config.FeedbackEndpointUrl;
+        set
+        {
+            if (_config.FeedbackEndpointUrl != value)
+            {
+                _config.FeedbackEndpointUrl = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
     }
 
     public string SteamPathDisplay => _config.SteamPath;
@@ -1244,7 +1263,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             // Prompt user if NSFW results were hidden and setting is currently off.
             if (!_config.ShowNsfwContent &&
-                (outcome.FilteredNsfwCount > 0 || (outcome.QueryLooksNsfw && outcome.Results.Count == 0)) &&
+                (outcome.FilteredNsfwCount > 0 || outcome.QueryLooksNsfw) &&
                 !string.Equals(_lastNsfwPromptQuery, cleaned, StringComparison.OrdinalIgnoreCase))
             {
                 _lastNsfwPromptQuery = cleaned;

@@ -95,17 +95,40 @@ public sealed class MetadataService
             meta.ReleaseDateUtc = TryParseSteamDate(rdText);
         }
 
-        if (data.TryGetProperty("content_descriptors", out var cd) &&
-            cd.TryGetProperty("ids", out var cdIds) &&
-            cdIds.ValueKind == JsonValueKind.Array)
+        if (data.TryGetProperty("required_age", out var ageProp))
         {
-            foreach (var idElem in cdIds.EnumerateArray())
-            {
-                if (idElem.TryGetInt32(out var cid))
-                    meta.ContentDescriptorIds.Add(cid);
-            }
-            meta.IsNsfw = NsfwFilterService.IsDescriptorNsfw(meta.ContentDescriptorIds);
+            if (ageProp.ValueKind == JsonValueKind.Number && ageProp.TryGetInt32(out var ageNum))
+                meta.RequiredAge = ageNum;
+            else if (ageProp.ValueKind == JsonValueKind.String && int.TryParse(ageProp.GetString(), out var ageStr))
+                meta.RequiredAge = ageStr;
         }
+
+        if (data.TryGetProperty("content_descriptors", out var cd))
+        {
+            if (cd.TryGetProperty("ids", out var cdIds) && cdIds.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var idElem in cdIds.EnumerateArray())
+                {
+                    if (idElem.TryGetInt32(out var cid))
+                        meta.ContentDescriptorIds.Add(cid);
+                }
+            }
+            if (cd.TryGetProperty("notes", out var notesProp) && notesProp.ValueKind == JsonValueKind.String)
+            {
+                meta.ContentDescriptorNotes = notesProp.GetString();
+            }
+        }
+
+        // Check ESRB AO rating if present.
+        if (data.TryGetProperty("ratings", out var ratings) && ratings.ValueKind == JsonValueKind.Object &&
+            ratings.TryGetProperty("esrb", out var esrb) &&
+            esrb.TryGetProperty("rating", out var esrbRating) &&
+            string.Equals(esrbRating.GetString(), "ao", StringComparison.OrdinalIgnoreCase))
+        {
+            meta.IsNsfw = true;
+        }
+
+        meta.IsNsfw = NsfwFilterService.IsMetadataNsfw(meta);
 
         if (data.TryGetProperty("movies", out var movies) && movies.ValueKind == JsonValueKind.Array)
         {

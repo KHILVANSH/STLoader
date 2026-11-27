@@ -461,6 +461,92 @@ public sealed class STLoaderTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchService_FetchesAppDetailsAndFiltersNsfwTitlesLikeHuniePopAndVeronica()
+    {
+        var config = new AppConfig { MaxRetries = 0, SteamPath = _tempDir, ShowNsfwContent = false };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("storesearch"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"items":[{"id":5548000,"name":"A Secret Stay With : Veronica"},{"id":5601510,"name":"A Secret Stay With : Hana"}]}""")
+                };
+            }
+            if (url.Contains("appdetails"))
+            {
+                var appId = url.Contains("5548000") ? "5548000" : "5601510";
+                var json = $$"""
+                {
+                  "{{appId}}": {
+                    "success": true,
+                    "data": {
+                      "name": "A Secret Stay With",
+                      "required_age": 0,
+                      "content_descriptors": {
+                        "ids": [1, 3, 4, 5],
+                        "notes": "The mature content is exclusively female nudity, except for the final sex scenes."
+                      }
+                    }
+                  }
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var metadata = new MetadataService(config, cache, http, logger);
+        var search = new SearchService(config, cache, http, logger, metadata);
+
+        // User searches "a secret with" with NSFW off -> MUST hide ALL NSFW titles (0 visible), while reporting FilteredNsfwCount == 2.
+        var hiddenOutcome = await search.SearchAsync("a secret with");
+        Assert.Empty(hiddenOutcome.Results);
+        Assert.Equal(2, hiddenOutcome.FilteredNsfwCount);
+
+        // Once user enables ShowNsfwContent, both titles appear.
+        config.ShowNsfwContent = true;
+        var shownOutcome = await search.SearchAsync("a secret with");
+        Assert.Equal(2, shownOutcome.Results.Count);
+    }
+
+    [Fact]
+    public async Task FeedbackService_SanitizesPathsAndPostsJson()
+    {
+        Assert.Equal(@"C:\Users\<USER>\Documents\test.log",
+            FeedbackService.SanitizePaths(@"C:\Users\sampleuser\Documents\test.log"));
+
+        var config = new AppConfig
+        {
+            SteamPath = _tempDir,
+            FeedbackEndpointUrl = "https://feedback.example.invalid/submit"
+        };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        string? capturedBody = null;
+
+        var handler = new StubHandler(req =>
+        {
+            capturedBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent("""{"html_url":"https://github.com/KHILVANSH/STLoader/issues/1"}""")
+            };
+        });
+
+        var feedback = new FeedbackService(config, logger, handler);
+        var res = await feedback.SubmitAsync("feature", "Add X", "Please add X", includeDiagnostics: true);
+
+        Assert.True(res.Succeeded);
+        Assert.Equal("https://github.com/KHILVANSH/STLoader/issues/1", res.IssueUrl);
+        Assert.Contains("Add X", capturedBody);
+    }
+
+    [Fact]
     public void HistoryService_RecordsDeduplicatesAndClears()
     {
         var history = new HistoryService(Path.Combine(_tempDir, "cache"));

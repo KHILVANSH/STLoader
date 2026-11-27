@@ -25,6 +25,7 @@ public sealed class AppConfig
     public bool AutoUpdateFromRepo { get; set; } = false;
     public bool ShowUpdateToastNotifications { get; set; } = true;
     public string UpdateRepo { get; set; } = "KHILVANSH/STLoader";
+    public string FeedbackEndpointUrl { get; set; } = string.Empty;
     public bool PrerequisitesChecked { get; set; } = false;
 
     public int ConnectTimeoutSeconds { get; set; } = 5;

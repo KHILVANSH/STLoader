@@ -26,6 +26,7 @@ If launched from a read-only folder, STLoader automatically stores `config.json`
   - First-launch prerequisite checker (`.NET 8.0 Desktop Runtime`, `Steam`, `SteamTools`, `Edge WebView2`) with official download links.
   - **Steam & SteamTools Repair Suite** in Settings: scans for missing `hid.dll`, misplaced `.lua` files in `depotcache`, corrupt `.lua`/`.manifest` files, missing `addappid()`, missing manifest refs, `steam.cfg` conflicts, clears stale Steam `appcache`/`httpcache`, restarts Steam cleanly, triggers `steam://flushconfig`, adds Windows Defender exclusion, repairs SteamTools loader, and unpacks SteamStub DRM (Error 54 via Steamless).
   - `Auto-update check from GitHub repo` (**off by default**) and dismissible top-right update toast notification.
+  - **In-App Feedback & Bug Reports**: Built-in Feedback dialog supporting a configurable Cloudflare Worker proxy ([docs/feedback-worker](docs/feedback-worker/README.md)) so users can submit GitHub Issues without a GitHub account or embedding tokens in the exe.
   - Dedicated **Credits** section in Settings.
 
 ## Keyboard & Mouse Controls

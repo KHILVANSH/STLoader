@@ -394,7 +394,13 @@
                             Style="{StaticResource ToolButton}"
                             Padding="8,2"
                             FontSize="11"
+                            Margin="0,0,6,0"
                             Command="{Binding ToggleCloudPanelCommand}"/>
+                    <Button Content="Feedback"
+                            Style="{StaticResource ToolButton}"
+                            Padding="8,2"
+                            FontSize="11"
+                            Click="OpenFeedback_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -917,11 +923,11 @@
                                         </ListBox>
                                     </ScrollViewer>
 
-                                    <!-- Single Clean Large Prev / Next Bar below thumbnails -->
+                                    <!-- Single Clean Large Prev / Next Bar + Active Index Counter below thumbnails -->
                                     <Grid Margin="0,6,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0"
@@ -931,6 +937,13 @@
                                                 FontSize="12"
                                                 FontWeight="SemiBold"
                                                 Command="{Binding PrevMediaCommand}"/>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding ConfirmGame.MediaCounterText}"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"/>
                                         <Button Grid.Column="2"
                                                 Content="Next  &gt;"
                                                 Style="{StaticResource ToolButton}"
@@ -1508,6 +1521,33 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Feedback & Support -->
+                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="FEEDBACK &amp; BUG REPORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Feedback Worker URL:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding FeedbackEndpointUrl, UpdateSourceTrigger=PropertyChanged}"
+                                         Background="{DynamicResource BgWindow}"
+                                         Foreground="{DynamicResource TextPrimary}"
+                                         BorderBrush="{DynamicResource BorderDefault}"
+                                         BorderThickness="1"
+                                         Padding="6,4"
+                                         FontFamily="Consolas"
+                                         FontSize="11"/>
+                                <Button Grid.Column="2" Content="Send Feedback" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Margin="8,0,0,0" Click="OpenFeedback_Click"/>
+                            </Grid>
+                            <TextBlock Text="Deploy docs/feedback-worker/ to Cloudflare Workers with your GitHub PAT stored as a secret (never stored inside the exe) so users can submit issues directly without a GitHub account."
+                                       FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 

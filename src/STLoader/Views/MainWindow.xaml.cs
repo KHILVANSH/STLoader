@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using STLoader.Models;
@@ -23,6 +24,8 @@ public partial class MainWindow : Window
     private bool _compactWebViewReady;
     private bool _expandedWebViewReady;
     private string? _cachedHlsScript;
+    private double _targetStripOffset;
+    private bool _isSmoothScrolling;
 
     public MainWindow()
     {
@@ -41,6 +44,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            StopSmoothScroll();
             StopWebViewVideo();
             _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
             _vm.Dispose();
@@ -52,21 +56,10 @@ public partial class MainWindow : Window
         if (msg == WmMouseHWheel)
         {
             var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-            if (delta != 0)
+            if (delta != 0 && (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver))
             {
-                if (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver)
-                {
-                    if (MediaStripScroll.IsMouseOver)
-                    {
-                        MediaStripScroll.ScrollToHorizontalOffset(MediaStripScroll.HorizontalOffset + (delta > 0 ? 110 : -110));
-                    }
-                    else
-                    {
-                        StopWebViewVideo();
-                        _vm.StepMedia(delta > 0 ? 1 : -1);
-                    }
-                    handled = true;
-                }
+                AddSmoothStripScrollDelta(delta > 0 ? 58.0 : -58.0);
+                handled = true;
             }
         }
         return IntPtr.Zero;
@@ -328,15 +321,82 @@ public partial class MainWindow : Window
     private void MediaStrip_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         StopWebViewVideo();
-        if (MediaStrip.SelectedItem is not null)
-            MediaStrip.ScrollIntoView(MediaStrip.SelectedItem);
+        var idx = MediaStrip.SelectedIndex;
+        if (idx >= 0)
+        {
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                CenterThumbnailInStrip(idx);
+            }));
+        }
     }
 
     private void MediaStripScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        // Enable smooth mouse wheel / side-scroll over the horizontal thumbnail strip.
-        MediaStripScroll.ScrollToHorizontalOffset(MediaStripScroll.HorizontalOffset - e.Delta * 0.65);
+        // Smooth eased horizontal side-scrolling over the thumbnail strip.
+        AddSmoothStripScrollDelta(-e.Delta * 0.42);
         e.Handled = true;
+    }
+
+    private void CenterThumbnailInStrip(int index)
+    {
+        const double itemStride = 84.0; // 78px thumbnail + 6px spacing
+        var max = MediaStripScroll.ScrollableWidth;
+        if (max <= 0) return;
+
+        var viewport = Math.Max(84.0, MediaStripScroll.ViewportWidth);
+        var desired = (index * itemStride) - ((viewport - 78.0) / 2.0);
+        _targetStripOffset = Math.Clamp(desired, 0, max);
+        StartSmoothScroll();
+    }
+
+    private void AddSmoothStripScrollDelta(double delta)
+    {
+        var max = MediaStripScroll.ScrollableWidth;
+        if (max <= 0) return;
+
+        if (!_isSmoothScrolling)
+            _targetStripOffset = MediaStripScroll.HorizontalOffset;
+
+        _targetStripOffset = Math.Clamp(_targetStripOffset + delta, 0, max);
+        StartSmoothScroll();
+    }
+
+    private void StartSmoothScroll()
+    {
+        if (_isSmoothScrolling) return;
+        _isSmoothScrolling = true;
+        CompositionTarget.Rendering += OnSmoothScrollFrame;
+    }
+
+    private void StopSmoothScroll()
+    {
+        if (!_isSmoothScrolling) return;
+        _isSmoothScrolling = false;
+        CompositionTarget.Rendering -= OnSmoothScrollFrame;
+    }
+
+    private void OnSmoothScrollFrame(object? sender, EventArgs e)
+    {
+        var max = MediaStripScroll.ScrollableWidth;
+        _targetStripOffset = Math.Clamp(_targetStripOffset, 0, max);
+        var current = MediaStripScroll.HorizontalOffset;
+        var diff = _targetStripOffset - current;
+
+        if (Math.Abs(diff) < 0.6)
+        {
+            MediaStripScroll.ScrollToHorizontalOffset(_targetStripOffset);
+            StopSmoothScroll();
+            return;
+        }
+
+        MediaStripScroll.ScrollToHorizontalOffset(current + diff * 0.22);
+    }
+
+    private void OpenFeedback_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new FeedbackDialog(_vm.Feedback, _vm.ConfigModel) { Owner = this };
+        dlg.ShowDialog();
     }
 
     private void MediaStage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
