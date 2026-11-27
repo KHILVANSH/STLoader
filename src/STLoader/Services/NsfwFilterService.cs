@@ -13,7 +13,7 @@ public static partial class NsfwFilterService
         RegexOptions.IgnoreCase)]
     private static partial Regex ExplicitKeywordRegex();
 
-    [GeneratedRegex(@"\b(sexual\s+content|sexual\s+scenes|sexual\s+dialog|sexual\s+interactions|frequent\s+nudity|female\s+nudity|male\s+genitalia|adult\s+content|adult\s+entertainment|erotic\s+dialogue|nsfw|hentai|pornographic)\b",
+    [GeneratedRegex(@"\b(sexual\s+scenes|sexual\s+dialog|sexual\s+interactions|frequent\s+nudity|female\s+nudity|male\s+genitalia|adult-only|adult\s+only\s+sexual|erotic\s+dialogue|nsfw|hentai|pornographic|sex\s+scenes)\b",
         RegexOptions.IgnoreCase)]
     private static partial Regex DescriptorNotesNsfwRegex();
 

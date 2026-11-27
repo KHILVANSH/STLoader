@@ -87,6 +87,12 @@ public sealed class ResilientHttpClient : IDisposable
             try
             {
                 using var req = requestFactory();
+                if (req.RequestUri?.Host.EndsWith("steampowered.com", StringComparison.OrdinalIgnoreCase) == true &&
+                    !req.Headers.Contains("Cookie"))
+                {
+                    req.Headers.TryAddWithoutValidation("Cookie",
+                        "wants_mature_content=1; birthtime=631152001; lastagecheckage=1-0-1990; mature_content=1");
+                }
                 using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 var status = (int)resp.StatusCode;
                 var contentType = resp.Content.Headers.ContentType?.MediaType;

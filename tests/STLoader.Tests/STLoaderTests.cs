@@ -764,6 +764,69 @@ public sealed class STLoaderTests : IDisposable
         Assert.False(item.ShowTextPlaceholder);
     }
 
+    [Fact]
+    public async Task SearchService_NsfwCategoriesExcludeMainstreamSfwAndKeepOnlyVerifiedAdultTitles()
+    {
+        var config = new AppConfig { MaxRetries = 0, SteamPath = _tempDir, ShowNsfwContent = true };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+
+        // Seed non-NSFW catalog items to prove NSFW category NEVER falls back or leaks random SFW games.
+        cache.UpsertCatalog([new GameResult { AppId = 1174180, Title = "Red Dead Redemption 2", IsNsfw = false }]);
+
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("search/results"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                    {
+                      "items": [
+                        { "name": "Red Dead Redemption 2", "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1174180/capsule.jpg" },
+                        { "name": "Baldur's Gate 3", "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/capsule.jpg" },
+                        { "name": "HuniePop", "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/339800/capsule.jpg" }
+                      ]
+                    }
+                    """)
+                };
+            }
+            if (url.Contains("appdetails") && url.Contains("1086940"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"1086940":{"success":true,"data":{"name":"Baldur's Gate 3","required_age":18,"content_descriptors":{"ids":[1,2,5],"notes":"Contains General Mature Content, and may include Nudity or Sexual Content."}}}}""")
+                };
+            }
+            if (url.Contains("appdetails") && url.Contains("339800"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"339800":{"success":true,"data":{"name":"HuniePop","required_age":0,"content_descriptors":{"ids":[1,3,4,5],"notes":"Contains adult content including frequent nudity and sexual scenes."}}}}""")
+                };
+            }
+            if (url.Contains("appdetails") && url.Contains("1174180"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"1174180":{"success":true,"data":{"name":"Red Dead Redemption 2","required_age":0,"content_descriptors":{"ids":[5],"notes":""}}}}""")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var metadata = new MetadataService(config, cache, http, logger);
+        var search = new SearchService(config, cache, http, logger, metadata);
+
+        var nsfwCat = SearchService.GetCuratedCategories().First(c => c.TagId == 12095);
+        var outcome = await search.SearchByCategoryAsync(nsfwCat, SortMode.Relevance, 0, 24);
+
+        Assert.Single(outcome.Results);
+        Assert.Equal(339800, outcome.Results[0].AppId);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

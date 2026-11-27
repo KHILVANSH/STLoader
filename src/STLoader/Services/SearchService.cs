@@ -193,20 +193,25 @@ public sealed partial class SearchService
         int pageSize = 24,
         CancellationToken ct = default)
     {
-        if (category.IsNsfwCategory && !_config.ShowNsfwContent)
+        if (category.IsNsfwCategory)
         {
-            return new SearchOutcome(
-                [],
-                FromCacheOnly: false,
-                NetworkOffline: false,
-                $"Category '{category.Name}' contains 18+ NSFW games and is currently hidden.",
-                FilteredNsfwCount: 1,
-                QueryLooksNsfw: true,
-                HasMore: false);
+            if (!_config.ShowNsfwContent)
+            {
+                return new SearchOutcome(
+                    [],
+                    FromCacheOnly: false,
+                    NetworkOffline: false,
+                    $"Category '{category.Name}' contains 18+ NSFW games and is currently hidden.",
+                    FilteredNsfwCount: 1,
+                    QueryLooksNsfw: true,
+                    HasMore: false);
+            }
+
+            return await SearchNsfwCategoryAsync(category, sortMode, startOffset, pageSize, ct).ConfigureAwait(false);
         }
 
         pageSize = Math.Clamp(pageSize, 12, 48);
-        var cacheKey = $"__cat_{category.TagId}_{startOffset}_{pageSize}_{(int)sortMode}";
+        var cacheKey = $"__cat_{category.TagId}_{startOffset}_{pageSize}_{(int)sortMode}_v2";
         var (cached, isFresh) = startOffset == 0 && sortMode != SortMode.Random
             ? _cache.TryGetSearchResults(cacheKey, _config.SearchCacheTtlMinutes)
             : (null, false);
@@ -218,7 +223,7 @@ public sealed partial class SearchService
             var (visibleCached, nsfwCached) = ApplyNsfwFilter(cached);
             var sortedCached = SortResults(visibleCached, sortMode);
             return new SearchOutcome(sortedCached, true, false,
-                $"Category: {category.Name} ({sortedCached.Count} games)", nsfwCached, category.IsNsfwCategory,
+                $"Category: {category.Name} ({sortedCached.Count} games)", nsfwCached, false,
                 HasMore: cached.Count >= pageSize);
         }
 
@@ -231,8 +236,7 @@ public sealed partial class SearchService
             if (parsed.Count > 0)
             {
                 MarkInstalled(parsed);
-                if (!category.IsNsfwCategory)
-                    await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
+                await CheckNsfwMetadataAsync(parsed, ct).ConfigureAwait(false);
                 if (startOffset == 0 && sortMode != SortMode.Random)
                     _cache.SaveSearchResults(cacheKey, parsed);
                 else
@@ -241,17 +245,9 @@ public sealed partial class SearchService
                 var (visible, nsfwCount) = ApplyNsfwFilter(parsed);
                 var sorted = SortResults(visible, sortMode);
                 return new SearchOutcome(sorted, false, false,
-                    $"Category: {category.Name} ({sorted.Count} games loaded)", nsfwCount, category.IsNsfwCategory,
+                    $"Category: {category.Name} ({sorted.Count} games loaded)", nsfwCount, false,
                     HasMore: parsed.Count >= Math.Max(8, pageSize - 4));
             }
-        }
-
-        // For NSFW or specialized tags where Steam tag API returns 0 anonymously, fall back to text/SteamDB search on page 0.
-        if (startOffset == 0 && category.IsNsfwCategory)
-        {
-            var fallbackSearch = await SearchAsync(category.Name.Split('/')[0].Trim(), sortMode, ct).ConfigureAwait(false);
-            if (fallbackSearch.Results.Count > 0)
-                return fallbackSearch with { HasMore = false };
         }
 
         var offline = !res.Success && res.FailureKind == NetworkFailureKind.OfflineOrBlocked;
@@ -263,8 +259,115 @@ public sealed partial class SearchService
                 ? $"Network unavailable — showing cached games for {category.Name}"
                 : startOffset > 0 ? $"No more games found in {category.Name}." : $"Category {category.Name}: no remote matches",
             nsfwFb,
-            category.IsNsfwCategory,
+            false,
             HasMore: false);
+    }
+
+    private async Task<SearchOutcome> SearchNsfwCategoryAsync(
+        CategoryDefinition category,
+        SortMode sortMode,
+        int startOffset,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var pageIndex = Math.Max(0, startOffset / Math.Max(1, pageSize));
+        var cacheKey = $"__cat_nsfw_{category.TagId}_{pageIndex}_{(int)sortMode}_v2";
+        var (cached, isFresh) = startOffset == 0 && sortMode != SortMode.Random
+            ? _cache.TryGetSearchResults(cacheKey, _config.SearchCacheTtlMinutes)
+            : (null, false);
+
+        if (isFresh && cached is { Count: > 0 })
+        {
+            var verifiedCached = cached.Where(g => g.IsNsfw).ToList();
+            if (verifiedCached.Count > 0)
+            {
+                MarkInstalled(verifiedCached);
+                var sortedCached = SortResults(verifiedCached, sortMode);
+                return new SearchOutcome(sortedCached, true, false,
+                    $"Category: {category.Name} ({sortedCached.Count} verified 18+ games)", 0, true,
+                    HasMore: pageIndex < 2);
+            }
+        }
+
+        string[] queryBatch = (category.TagId, pageIndex) switch
+        {
+            (9130, 0) => ["hentai", "hentai uncensored", "waifu", "ecchi"],
+            (9130, 1) => ["lewd", "succubus", "nekopara", "hentai girl"],
+            (9130, _) => ["hentai story", "harem", "uncensored anime", "hentai puzzle"],
+            (6650, 0) => ["uncensored 18+", "nudity", "erotic", "succubus"],
+            (6650, 1) => ["lewd", "stripper", "brothel", "milf"],
+            (6650, _) => ["erotic", "18+ content", "adult only", "nsfw"],
+            (_, 0) => ["nsfw", "adult only", "18+ uncensored", "erotic"],
+            (_, 1) => ["hentai", "lewd", "succubus", "adult"],
+            _ => ["milf", "brothel", "harem", "uncensored"]
+        };
+
+        var fetchTasks = new List<Task<List<GameResult>>>();
+        foreach (var q in queryBatch)
+        {
+            fetchTasks.Add(FetchStoreAndToolsForNsfwQueryAsync(q, ct));
+        }
+
+        // Also pull Steam Hentai+Nudity paired tag page (`9130,6650`) to catch verified 18+ visual novels.
+        var tagUrl = $"{_config.SourceUrls.SteamCategorySearch.Replace("{tagId}", "9130,6650")}&start={startOffset}&count=36";
+        fetchTasks.Add(FetchTagJsonAsync(tagUrl, category.Name, 36, ct));
+
+        var batches = await Task.WhenAll(fetchTasks).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        var merged = batches
+            .SelectMany(b => b)
+            .DistinctBy(g => g.AppId)
+            .ToList();
+
+        // Strictly verify NSFW metadata (AppDetails content_descriptors 3/4, adult notes, or explicit 18+ title keywords)
+        // so mainstream SFW titles like GTA V, RDR2, Marvel Rivals, or Blue Archive are filtered out.
+        await CheckNsfwMetadataAsync(merged, ct, forceMetadataCheck: true).ConfigureAwait(false);
+        foreach (var g in merged)
+        {
+            if (!g.IsNsfw && NsfwFilterService.IsGameNsfw(g))
+                g.IsNsfw = true;
+        }
+
+        var verifiedNsfw = merged.Where(g => g.IsNsfw).ToList();
+        if (verifiedNsfw.Count > 0)
+        {
+            MarkInstalled(verifiedNsfw);
+            _cache.UpsertCatalog(verifiedNsfw);
+            if (startOffset == 0 && sortMode != SortMode.Random)
+                _cache.SaveSearchResults(cacheKey, verifiedNsfw);
+
+            var sorted = SortResults(verifiedNsfw, sortMode);
+            return new SearchOutcome(sorted, false, false,
+                $"Category: {category.Name} ({sorted.Count} verified 18+ games)", 0, true,
+                HasMore: pageIndex < 2);
+        }
+
+        var localNsfw = startOffset == 0
+            ? (cached ?? _cache.GetRecentCatalog(80)).Where(g => g.IsNsfw || NsfwFilterService.IsGameNsfw(g)).DistinctBy(g => g.AppId).ToList()
+            : [];
+        MarkInstalled(localNsfw);
+        return new SearchOutcome(SortResults(localNsfw, sortMode), true, false,
+            localNsfw.Count > 0
+                ? $"Category: {category.Name} ({localNsfw.Count} cached 18+ games)"
+                : $"No verified 18+ results found for {category.Name}.",
+            0, true, HasMore: false);
+    }
+
+    private async Task<List<GameResult>> FetchStoreAndToolsForNsfwQueryAsync(string query, CancellationToken ct)
+    {
+        var t1 = SearchSteamStoreAsync(query, ct);
+        var t2 = SearchSteamToolsSiteAsync(query, ct);
+        var results = await Task.WhenAll(t1, t2).ConfigureAwait(false);
+        return results.SelectMany(r => r.Items).ToList();
+    }
+
+    private async Task<List<GameResult>> FetchTagJsonAsync(string url, string categoryName, int maxItems, CancellationToken ct)
+    {
+        var res = await _http.GetAsync(url, ct).ConfigureAwait(false);
+        if (!res.Success || res.Bytes is null)
+            return [];
+        return ParseSteamCategoryJson(res.Bytes, categoryName, maxItems);
     }
 
     public string BuildCategoryPageUrl(int tagId, SortMode sortMode, int startOffset, int pageSize)
@@ -464,9 +567,9 @@ public sealed partial class SearchService
         return (visible, list.Count - visible.Count);
     }
 
-    private async Task CheckNsfwMetadataAsync(List<GameResult> items, CancellationToken ct)
+    private async Task CheckNsfwMetadataAsync(List<GameResult> items, CancellationToken ct, bool forceMetadataCheck = false)
     {
-        if (_config.ShowNsfwContent || _metadata is null || items.Count == 0)
+        if ((!forceMetadataCheck && _config.ShowNsfwContent) || _metadata is null || items.Count == 0)
             return;
 
         using var throttle = new SemaphoreSlim(8, 8);
