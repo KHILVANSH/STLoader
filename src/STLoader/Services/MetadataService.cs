@@ -95,6 +95,18 @@ public sealed class MetadataService
             meta.ReleaseDateUtc = TryParseSteamDate(rdText);
         }
 
+        if (data.TryGetProperty("content_descriptors", out var cd) &&
+            cd.TryGetProperty("ids", out var cdIds) &&
+            cdIds.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var idElem in cdIds.EnumerateArray())
+            {
+                if (idElem.TryGetInt32(out var cid))
+                    meta.ContentDescriptorIds.Add(cid);
+            }
+            meta.IsNsfw = NsfwFilterService.IsDescriptorNsfw(meta.ContentDescriptorIds);
+        }
+
         if (data.TryGetProperty("movies", out var movies) && movies.ValueKind == JsonValueKind.Array)
         {
             foreach (var movie in movies.EnumerateArray())

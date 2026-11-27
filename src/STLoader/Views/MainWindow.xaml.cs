@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using STLoader.Models;
@@ -16,8 +17,11 @@ namespace STLoader.Views;
 
 public partial class MainWindow : Window
 {
+    private const int WmMouseHWheel = 0x020E;
+
     private readonly MainViewModel _vm;
-    private bool _webViewReady;
+    private bool _compactWebViewReady;
+    private bool _expandedWebViewReady;
     private string? _cachedHlsScript;
 
     public MainWindow()
@@ -27,13 +31,57 @@ public partial class MainWindow : Window
         DataContext = _vm;
 
         _vm.ProcessingLogs.CollectionChanged += ProcessingLogs_CollectionChanged;
+        _vm.NsfwPromptRequested += OnNsfwPromptRequested;
 
-        Loaded += (_, _) => SearchBox.Focus();
+        Loaded += (_, _) =>
+        {
+            SearchBox.Focus();
+            if (PresentationSource.FromVisual(this) is HwndSource src)
+                src.AddHook(WndProc);
+        };
         Closed += (_, _) =>
         {
             StopWebViewVideo();
+            _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
             _vm.Dispose();
         };
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmMouseHWheel)
+        {
+            var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+            if (delta != 0)
+            {
+                if (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver)
+                {
+                    if (MediaStripScroll.IsMouseOver)
+                    {
+                        MediaStripScroll.ScrollToHorizontalOffset(MediaStripScroll.HorizontalOffset + (delta > 0 ? 110 : -110));
+                    }
+                    else
+                    {
+                        StopWebViewVideo();
+                        _vm.StepMedia(delta > 0 ? 1 : -1);
+                    }
+                    handled = true;
+                }
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    private void OnNsfwPromptRequested(int filteredCount, string query)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            var dlg = new NsfwPromptDialog(filteredCount, query) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                _vm.EnableNsfwAndResearch();
+            }
+        });
     }
 
     private void ProcessingLogs_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -41,6 +89,41 @@ public partial class MainWindow : Window
         if (ProcessingLogsBox.Items.Count > 0)
         {
             ProcessingLogsBox.ScrollIntoView(ProcessingLogsBox.Items[^1]);
+        }
+    }
+
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
+            return;
+
+        if (_vm.IsMediaExpanded || MediaCarouselBox.IsMouseOver)
+        {
+            StopWebViewVideo();
+            _vm.StepMedia(e.ChangedButton == MouseButton.XButton1 ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.XButton1)
+        {
+            if (_vm.IsConfirmOpen && !_vm.IsInstalling)
+            {
+                StopWebViewVideo();
+                _vm.CloseConfirmPanel();
+                FocusSelectedCardOrList();
+                e.Handled = true;
+            }
+            else if (_vm.IsSettingsTab || _vm.IsCategoriesTab || _vm.IsHistoryTab || _vm.IsLoadedTab)
+            {
+                _vm.ActiveTab = ViewTabMode.Search;
+                e.Handled = true;
+            }
+        }
+        else if (e.ChangedButton == MouseButton.XButton2 && !_vm.IsConfirmOpen && _vm.SelectedGame is not null)
+        {
+            _vm.OpenConfirmFor(_vm.SelectedGame);
+            e.Handled = true;
         }
     }
 
@@ -60,8 +143,34 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_vm.IsMediaExpanded)
+        {
+            if (e.Key == Key.Left)
+            {
+                StopWebViewVideo();
+                _vm.StepMedia(-1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Right)
+            {
+                StopWebViewVideo();
+                _vm.StepMedia(1);
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (e.Key == Key.Escape)
         {
+            if (_vm.IsMediaExpanded)
+            {
+                StopWebViewVideo();
+                _vm.IsMediaExpanded = false;
+                e.Handled = true;
+                return;
+            }
+
             if (_vm.IsConfirmOpen)
             {
                 if (!_vm.IsInstalling)
@@ -81,7 +190,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (_vm.IsSettingsTab)
+            if (!_vm.IsSearchTab)
             {
                 _vm.ActiveTab = ViewTabMode.Search;
                 e.Handled = true;
@@ -119,14 +228,25 @@ public partial class MainWindow : Window
             FocusSelectedCardOrList();
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && _vm.Results.Count > 0)
+        else if (e.Key == Key.Enter)
         {
-            if (_vm.SelectedIndex < 0)
-                _vm.SelectedIndex = 0;
+            // Skip debounce delay when user presses Enter so search triggers immediately.
+            if (_vm.IsSearching)
+            {
+                _vm.TriggerImmediateSearch();
+                e.Handled = true;
+                return;
+            }
 
-            StopWebViewVideo();
-            _vm.OpenConfirmFor(_vm.SelectedGame);
-            e.Handled = true;
+            if (_vm.Results.Count > 0)
+            {
+                if (_vm.SelectedIndex < 0)
+                    _vm.SelectedIndex = 0;
+
+                StopWebViewVideo();
+                _vm.OpenConfirmFor(_vm.SelectedGame);
+                e.Handled = true;
+            }
         }
     }
 
@@ -187,7 +307,6 @@ public partial class MainWindow : Window
 
     private void ResultItem_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        // Ignore clicks on inner checkboxes/buttons inside Loaded cards.
         if (e.OriginalSource is DependencyObject dep)
         {
             var parent = dep;
@@ -209,6 +328,35 @@ public partial class MainWindow : Window
     private void MediaStrip_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         StopWebViewVideo();
+        if (MediaStrip.SelectedItem is not null)
+            MediaStrip.ScrollIntoView(MediaStrip.SelectedItem);
+    }
+
+    private void MediaStripScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // Enable smooth mouse wheel / side-scroll over the horizontal thumbnail strip.
+        MediaStripScroll.ScrollToHorizontalOffset(MediaStripScroll.HorizontalOffset - e.Delta * 0.65);
+        e.Handled = true;
+    }
+
+    private void MediaStage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && _vm.ConfirmGame?.IsActiveMediaScreenshot == true)
+        {
+            _vm.IsMediaExpanded = true;
+            e.Handled = true;
+        }
+    }
+
+    private void ExpandMedia_Click(object sender, RoutedEventArgs e)
+    {
+        StopWebViewVideo();
+    }
+
+    private void CloseExpandedMedia_Click(object sender, RoutedEventArgs e)
+    {
+        StopWebViewVideo();
+        _vm.IsMediaExpanded = false;
     }
 
     private void ChangeSteamPath_Click(object sender, RoutedEventArgs e)
@@ -277,26 +425,29 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrWhiteSpace(url)) return;
 
+        var targetView = _vm.IsMediaExpanded ? ExpandedTrailerWebView : TrailerWebView;
+        var isExpanded = _vm.IsMediaExpanded;
+
         try
         {
             _vm.TrailerError = null;
             _vm.IsTrailerPlaying = true;
 
-            if (!_webViewReady)
+            if ((isExpanded && !_expandedWebViewReady) || (!isExpanded && !_compactWebViewReady))
             {
                 var userData = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "STLoader", "WebView2");
                 Directory.CreateDirectory(userData);
                 var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userData);
-                await TrailerWebView.EnsureCoreWebView2Async(env);
-                TrailerWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                TrailerWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                _webViewReady = true;
+                await targetView.EnsureCoreWebView2Async(env);
+                targetView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                targetView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                if (isExpanded) _expandedWebViewReady = true;
+                else _compactWebViewReady = true;
             }
 
-            var html = BuildHlsPlayerHtml(url);
-            TrailerWebView.NavigateToString(html);
+            targetView.NavigateToString(BuildHlsPlayerHtml(url));
         }
         catch (Exception ex)
         {
@@ -313,16 +464,20 @@ public partial class MainWindow : Window
     private void StopWebViewVideo()
     {
         _vm.IsTrailerPlaying = false;
-        if (_webViewReady && TrailerWebView.CoreWebView2 is not null)
+        ClearWebView(TrailerWebView, _compactWebViewReady);
+        ClearWebView(ExpandedTrailerWebView, _expandedWebViewReady);
+    }
+
+    private static void ClearWebView(Microsoft.Web.WebView2.Wpf.WebView2 view, bool ready)
+    {
+        if (!ready || view.CoreWebView2 is null) return;
+        try
         {
-            try
-            {
-                TrailerWebView.NavigateToString("<html><body style='background:#07080B'></body></html>");
-            }
-            catch
-            {
-                // Ignore if disposing.
-            }
+            view.NavigateToString("<html><body style='background:#07080B'></body></html>");
+        }
+        catch
+        {
+            // Ignore if disposing.
         }
     }
 
@@ -347,7 +502,6 @@ public partial class MainWindow : Window
     private string BuildHlsPlayerHtml(string streamUrl)
     {
         var hlsJs = GetEmbeddedHlsScript();
-        var encodedUrl = WebUtility.HtmlEncode(streamUrl);
         var jsUrl = System.Text.Json.JsonSerializer.Serialize(streamUrl);
 
         return $$"""

@@ -1,10 +1,32 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using STLoader.Models;
 using STLoader.Services;
 
 namespace STLoader.ViewModels;
+
+public sealed class CategoryItemViewModel : ObservableObject
+{
+    private BitmapImage? _previewImage;
+
+    public CategoryItemViewModel(CategoryDefinition model)
+    {
+        Model = model;
+    }
+
+    public CategoryDefinition Model { get; }
+    public int TagId => Model.TagId;
+    public string Name => Model.Name;
+    public string Description => Model.Description;
+
+    public BitmapImage? PreviewImage
+    {
+        get => _previewImage;
+        set => SetProperty(ref _previewImage, value);
+    }
+}
 
 public sealed class InstallStepViewModel : ObservableObject
 {
@@ -53,15 +75,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly AppLogger _logger;
     private readonly CacheService _cache;
     private readonly ResilientHttpClient _http;
+    private readonly MetadataService _metadata;
     private readonly SearchService _search;
     private readonly ArtifactService _artifacts;
     private readonly PosterService _posters;
-    private readonly MetadataService _metadata;
     private readonly HistoryService _history;
     private readonly BackupService _backups;
     private readonly SteamInstallerService _installer;
     private readonly CloudSaveService _cloudSync;
     private readonly UpdateService _updater;
+    private readonly SteamRepairService _repair;
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _enrichCts;
@@ -70,6 +93,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _searchQuery = string.Empty;
     private string _statusMessage = "Type a game name or Steam AppID to search.";
+    private string _loadingMessage = "Looking for matching games...";
     private bool _isNetworkOffline;
     private bool _isSearching;
     private int _selectedIndex = -1;
@@ -87,9 +111,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isTrailerPlaying;
     private bool _isTrailerMuted = true;
     private string? _trailerError;
+    private bool _isMediaExpanded;
     private string _updateStatusMessage = "Auto-update check is disabled by default.";
     private UpdateCheckResult? _lastUpdateResult;
     private bool _isCheckingUpdates;
+    private bool _isUpdateToastVisible;
+    private string _lastNsfwPromptQuery = string.Empty;
+    private bool _isRepairBusy;
+    private string _repairStatusMessage = "Run diagnostics to check Steam and SteamTools health.";
+    private string _error54AppIdInput = string.Empty;
+
+    public event Action<int, string>? NsfwPromptRequested;
 
     public MainViewModel()
     {
@@ -106,15 +138,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _cache = new CacheService(cacheDir);
         _http = new ResilientHttpClient(_config, _logger);
-        _search = new SearchService(_config, _cache, _http, _logger);
+        _metadata = new MetadataService(_config, _cache, _http, _logger);
+        _search = new SearchService(_config, _cache, _http, _logger, _metadata);
         _artifacts = new ArtifactService(_config, _cache, _http, _logger, downloadDir);
         _posters = new PosterService(_config, _cache, _http);
-        _metadata = new MetadataService(_config, _cache, _http, _logger);
         _history = new HistoryService(cacheDir);
         _backups = new BackupService(backupDir, _logger);
         _installer = new SteamInstallerService(_config, _artifacts, _backups, _logger, cacheDir);
         _cloudSync = new CloudSaveService(_config, _backups, _logger);
         _updater = new UpdateService(_config, _http, _logger);
+        _repair = new SteamRepairService(_config, _http, _backups, _logger, downloadDir);
 
         AddToSteamCommand = new RelayCommand(_ => _ = ExecuteInstallAsync(), _ => CanInstall);
         UnloadFromSteamCommand = new RelayCommand(_ => _ = ExecuteUnloadAsync(), _ => CanUnload);
@@ -123,14 +156,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearHistoryCommand = new RelayCommand(_ => ClearHistory());
         ReshuffleCommand = new RelayCommand(_ => ReshuffleCurrent());
         ToggleCloudPanelCommand = new RelayCommand(_ => IsCloudPanelOpen = !IsCloudPanelOpen);
-        BackupCloudCommand = new RelayCommand(p => _ = ExecuteCloudBackupAsync(p as GameItemViewModel), _ => !IsCloudBusy && (pIsValid() || CloudTargetAppId > 0));
-        RestoreCloudCommand = new RelayCommand(p => _ = ExecuteCloudRestoreAsync(p as GameItemViewModel), _ => !IsCloudBusy && (pIsValid() || CloudTargetAppId > 0));
+        BackupCloudCommand = new RelayCommand(p => _ = ExecuteCloudBackupAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
+        RestoreCloudCommand = new RelayCommand(p => _ = ExecuteCloudRestoreAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
         BackupAllLoadedCommand = new RelayCommand(_ => _ = ExecuteBackupAllLoadedAsync(), _ => !IsCloudBusy);
         CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => !IsCheckingUpdates);
         PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
         NextMediaCommand = new RelayCommand(_ => StepMedia(1), _ => ConfirmGame?.MediaItems.Count > 1);
+        SelectCategoryCommand = new RelayCommand(p => { if (p is CategoryItemViewModel cat) _ = ExecuteCategorySearchAsync(cat); });
+        ToggleMediaExpandedCommand = new RelayCommand(_ => IsMediaExpanded = !IsMediaExpanded, _ => ConfirmGame?.HasMediaItems == true);
+        DismissUpdateToastCommand = new RelayCommand(_ => IsUpdateToastVisible = false);
+        DisableUpdateToastCommand = new RelayCommand(_ => { ShowUpdateToastNotifications = false; IsUpdateToastVisible = false; });
+        RunDiagnosticsCommand = new RelayCommand(_ => RunSteamDiagnostics(), _ => !IsRepairBusy);
+        RepairArtifactsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsArtifactsAsync()), _ => !IsRepairBusy);
+        ClearSteamCacheCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.ClearSteamAppAndWebCache())), _ => !IsRepairBusy);
+        RestartSteamCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.RestartSteam())), _ => !IsRepairBusy);
+        FlushSteamConfigCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.FlushSteamConfigProtocol())), _ => !IsRepairBusy);
+        AddDefenderExclusionCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.AddDefenderExclusion())), _ => !IsRepairBusy);
+        RepairSteamToolsLoaderCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsLoaderAsync()), _ => !IsRepairBusy);
+        FixError54Command = new RelayCommand(_ => _ = RunError54FixAsync(), _ => !IsRepairBusy);
 
-        bool pIsValid() => ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0;
+        foreach (var cat in SearchService.GetCuratedCategories())
+            Categories.Add(new CategoryItemViewModel(cat));
 
         RefreshDetectedCloudProviders();
         InitializeSteps(isUnload: false);
@@ -143,9 +189,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<GameItemViewModel> Results { get; } = [];
+    public ObservableCollection<CategoryItemViewModel> Categories { get; } = [];
     public ObservableCollection<InstallStepViewModel> InstallSteps { get; } = [];
     public ObservableCollection<string> ProcessingLogs { get; } = [];
     public ObservableCollection<string> DetectedCloudFolders { get; } = [];
+    public ObservableCollection<DiagnosticCheck> DiagnosticChecks { get; } = [];
+    public ObservableCollection<string> RepairLogs { get; } = [];
 
     public IReadOnlyList<SortMode> SortModes { get; } = [SortMode.Relevance, SortMode.Top, SortMode.Newest, SortMode.Random];
     public IReadOnlyList<ThemePreference> ThemeOptions { get; } = [ThemePreference.SystemDefault, ThemePreference.Dark, ThemePreference.Light];
@@ -164,6 +213,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand CheckUpdatesCommand { get; }
     public RelayCommand PrevMediaCommand { get; }
     public RelayCommand NextMediaCommand { get; }
+    public RelayCommand SelectCategoryCommand { get; }
+    public RelayCommand ToggleMediaExpandedCommand { get; }
+    public RelayCommand DismissUpdateToastCommand { get; }
+    public RelayCommand DisableUpdateToastCommand { get; }
+    public RelayCommand RunDiagnosticsCommand { get; }
+    public RelayCommand RepairArtifactsCommand { get; }
+    public RelayCommand ClearSteamCacheCommand { get; }
+    public RelayCommand RestartSteamCommand { get; }
+    public RelayCommand FlushSteamConfigCommand { get; }
+    public RelayCommand AddDefenderExclusionCommand { get; }
+    public RelayCommand RepairSteamToolsLoaderCommand { get; }
+    public RelayCommand FixError54Command { get; }
+
+    public bool IsRepairBusy
+    {
+        get => _isRepairBusy;
+        set
+        {
+            if (SetProperty(ref _isRepairBusy, value))
+            {
+                RunDiagnosticsCommand.RaiseCanExecuteChanged();
+                RepairArtifactsCommand.RaiseCanExecuteChanged();
+                ClearSteamCacheCommand.RaiseCanExecuteChanged();
+                RestartSteamCommand.RaiseCanExecuteChanged();
+                FlushSteamConfigCommand.RaiseCanExecuteChanged();
+                AddDefenderExclusionCommand.RaiseCanExecuteChanged();
+                RepairSteamToolsLoaderCommand.RaiseCanExecuteChanged();
+                FixError54Command.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string RepairStatusMessage
+    {
+        get => _repairStatusMessage;
+        set => SetProperty(ref _repairStatusMessage, value);
+    }
+
+    public string Error54AppIdInput
+    {
+        get => _error54AppIdInput;
+        set => SetProperty(ref _error54AppIdInput, value);
+    }
 
     public string SteamPathDisplay => _config.SteamPath;
     public string SteamToolsLoaderStatus => ConfigService.IsSteamToolsLoaderPresent(_config.SteamPath)
@@ -192,6 +284,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool ShowNsfwContent
+    {
+        get => _config.ShowNsfwContent;
+        set
+        {
+            if (_config.ShowNsfwContent != value)
+            {
+                _config.ShowNsfwContent = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
     public bool AutoUpdateFromRepo
     {
         get => _config.AutoUpdateFromRepo;
@@ -206,6 +312,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 else UpdateStatusMessage = "Auto-update check is disabled.";
             }
         }
+    }
+
+    public bool ShowUpdateToastNotifications
+    {
+        get => _config.ShowUpdateToastNotifications;
+        set
+        {
+            if (_config.ShowUpdateToastNotifications != value)
+            {
+                _config.ShowUpdateToastNotifications = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                if (!value) IsUpdateToastVisible = false;
+                else if (HasAvailableUpdate) IsUpdateToastVisible = true;
+            }
+        }
+    }
+
+    public bool IsUpdateToastVisible
+    {
+        get => _isUpdateToastVisible;
+        set => SetProperty(ref _isUpdateToastVisible, value);
     }
 
     public string UpdateRepo
@@ -314,21 +442,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _activeTab, value))
             {
                 OnPropertyChanged(nameof(IsSearchTab));
+                OnPropertyChanged(nameof(IsCategoriesTab));
                 OnPropertyChanged(nameof(IsHistoryTab));
                 OnPropertyChanged(nameof(IsLoadedTab));
                 OnPropertyChanged(nameof(IsSettingsTab));
-                OnPropertyChanged(nameof(ShowGridWorkspace));
+                OnPropertyChanged(nameof(ShowResultsGrid));
                 LoadActiveTabView();
             }
         }
     }
 
-    public bool ShowGridWorkspace => ActiveTab != ViewTabMode.Settings;
+    public bool ShowResultsGrid => ActiveTab is ViewTabMode.Search or ViewTabMode.History or ViewTabMode.Loaded;
 
     public bool IsSearchTab
     {
         get => ActiveTab == ViewTabMode.Search;
         set { if (value) ActiveTab = ViewTabMode.Search; }
+    }
+
+    public bool IsCategoriesTab
+    {
+        get => ActiveTab == ViewTabMode.Categories;
+        set { if (value) ActiveTab = ViewTabMode.Categories; }
     }
 
     public bool IsHistoryTab
@@ -361,10 +496,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     _activeTab = ViewTabMode.Search;
                     OnPropertyChanged(nameof(ActiveTab));
                     OnPropertyChanged(nameof(IsSearchTab));
+                    OnPropertyChanged(nameof(IsCategoriesTab));
                     OnPropertyChanged(nameof(IsHistoryTab));
                     OnPropertyChanged(nameof(IsLoadedTab));
                     OnPropertyChanged(nameof(IsSettingsTab));
-                    OnPropertyChanged(nameof(ShowGridWorkspace));
+                    OnPropertyChanged(nameof(ShowResultsGrid));
                 }
                 ScheduleDebouncedSearch(value);
             }
@@ -377,6 +513,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _statusMessage, value);
     }
 
+    public string LoadingMessage
+    {
+        get => _loadingMessage;
+        set => SetProperty(ref _loadingMessage, value);
+    }
+
     public bool IsNetworkOffline
     {
         get => _isNetworkOffline;
@@ -386,10 +528,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsSearching
     {
         get => _isSearching;
-        set => SetProperty(ref _isSearching, value);
+        set
+        {
+            if (SetProperty(ref _isSearching, value))
+                OnPropertyChanged(nameof(ShowEmptyMessage));
+        }
     }
 
     public bool HasResults => Results.Count > 0;
+    public bool ShowEmptyMessage => !HasResults && !IsSearching;
 
     public int SelectedIndex
     {
@@ -438,6 +585,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 RestoreCloudCommand.RaiseCanExecuteChanged();
                 PrevMediaCommand.RaiseCanExecuteChanged();
                 NextMediaCommand.RaiseCanExecuteChanged();
+                ToggleMediaExpandedCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -523,6 +671,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get => _trailerError;
         set => SetProperty(ref _trailerError, value);
+    }
+
+    public bool IsMediaExpanded
+    {
+        get => _isMediaExpanded;
+        set => SetProperty(ref _isMediaExpanded, value);
     }
 
     public bool IsCloudPanelOpen
@@ -668,11 +822,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CloudStatusMessage = $"Cloud folder set to {folder}";
     }
 
+    public void EnableNsfwAndResearch()
+    {
+        ShowNsfwContent = true;
+        if (!string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            TriggerImmediateSearch();
+        }
+    }
+
+    public void TriggerImmediateSearch()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        _ = RunSearchPipelineAsync(SearchQuery, delayBeforeSearchMs: 0, cts.Token);
+    }
+
     public void OpenConfirmFor(GameItemViewModel? item)
     {
         if (item is null || IsInstalling) return;
 
         IsTrailerPlaying = false;
+        IsMediaExpanded = false;
         TrailerError = null;
         ConfirmGame = item;
         InstallResult = null;
@@ -695,6 +868,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (IsInstalling) return;
         IsTrailerPlaying = false;
+        IsMediaExpanded = false;
         TrailerError = null;
         _confirmMetaCts?.Cancel();
         ConfirmGame = null;
@@ -778,6 +952,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         switch (ActiveTab)
         {
+            case ViewTabMode.Categories:
+                StatusMessage = "Select a category to browse matching Steam titles.";
+                _ = LoadCategoryPreviewsAsync();
+                break;
+
             case ViewTabMode.History:
             {
                 var entries = _history.GetHistory();
@@ -796,6 +975,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                         HasLua = e.HasLua ?? cat?.HasLua,
                         HasManifest = e.HasManifest ?? cat?.HasManifest,
                         IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, e.AppId),
+                        IsNsfw = cat?.IsNsfw ?? false,
                         Sources = ["History", e.LastAction],
                         CachedAtUtc = e.VisitedAtUtc
                     };
@@ -818,11 +998,73 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
             case ViewTabMode.Settings:
                 RefreshDetectedCloudProviders();
+                RunSteamDiagnostics();
                 StatusMessage = "Settings";
                 break;
             default:
-                ScheduleDebouncedSearch(SearchQuery);
+                if (string.IsNullOrWhiteSpace(SearchQuery))
+                    LoadInitialCachedView();
                 break;
+        }
+    }
+
+    private async Task LoadCategoryPreviewsAsync()
+    {
+        var tasks = Categories.Where(c => c.PreviewImage is null).Select(async cat =>
+        {
+            var dummy = new GameResult
+            {
+                AppId = cat.Model.PreviewAppId,
+                Title = cat.Name,
+                PosterUrl = cat.Model.PreviewImageUrl,
+                HeaderImageUrl = cat.Model.PreviewImageUrl
+            };
+            var bmp = await _posters.GetPosterAsync(dummy);
+            if (bmp is not null)
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() => cat.PreviewImage = bmp);
+            }
+        });
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task ExecuteCategorySearchAsync(CategoryItemViewModel category)
+    {
+        _activeTab = ViewTabMode.Search;
+        OnPropertyChanged(nameof(ActiveTab));
+        OnPropertyChanged(nameof(IsSearchTab));
+        OnPropertyChanged(nameof(IsCategoriesTab));
+        OnPropertyChanged(nameof(IsHistoryTab));
+        OnPropertyChanged(nameof(IsLoadedTab));
+        OnPropertyChanged(nameof(IsSettingsTab));
+        OnPropertyChanged(nameof(ShowResultsGrid));
+
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+
+        LoadingMessage = $"Looking for matching {category.Name} games...";
+        IsSearching = true;
+
+        try
+        {
+            var outcome = await Task.Run(() => _search.SearchByCategoryAsync(category.Model, SelectedSort, cts.Token), cts.Token);
+            if (cts.IsCancellationRequested) return;
+
+            ApplyResults(outcome.Results);
+            IsNetworkOffline = outcome.NetworkOffline;
+            StatusMessage = outcome.StatusMessage;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled.
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested)
+                IsSearching = false;
         }
     }
 
@@ -851,11 +1093,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (ActiveTab == ViewTabMode.Settings)
+        if (ActiveTab is ViewTabMode.Settings or ViewTabMode.Categories)
             return;
 
         if (string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
         {
+            LoadingMessage = "Looking for matching games...";
             IsSearching = true;
             try
             {
@@ -882,7 +1125,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task EnrichSortMetadataForCurrentAsync()
     {
-        var topItems = Results.Take(16).ToList();
+        var topItems = Results.Take(14).ToList();
         var tasks = topItems.Select(async item =>
         {
             var meta = await _metadata.GetMetadataAsync(item.AppId);
@@ -918,6 +1161,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 item.SetMediaItems(meta.MediaItems);
                 PrevMediaCommand.RaiseCanExecuteChanged();
                 NextMediaCommand.RaiseCanExecuteChanged();
+                ToggleMediaExpandedCommand.RaiseCanExecuteChanged();
             });
 
             if (item.Poster is null && !string.IsNullOrWhiteSpace(meta.HeaderImageUrl))
@@ -941,6 +1185,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         model.ReleaseDateText = meta.ReleaseDateText;
         model.RecommendationsCount = meta.RecommendationsCount;
         model.MetacriticScore = meta.MetacriticScore;
+        model.IsNsfw = model.IsNsfw || meta.IsNsfw;
         model.HeaderImageUrl ??= meta.HeaderImageUrl;
         model.TrailerUrl = meta.TrailerUrl;
         model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
@@ -948,6 +1193,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         model.MediaItems = meta.MediaItems;
     }
 
+    /// <summary>
+    /// Lag-free search scheduler: does NOT rebuild UI cards on every keystroke.
+    /// Shows the 'Looking for matching games...' loader immediately, waits until typing pauses,
+    /// and executes search + ranking off the UI thread.
+    /// </summary>
     private void ScheduleDebouncedSearch(string rawQuery)
     {
         _searchCts?.Cancel();
@@ -955,16 +1205,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var cts = new CancellationTokenSource();
         _searchCts = cts;
 
-        var local = _search.SearchLocalFirst(rawQuery, SelectedSort);
-        if (local.Count > 0 || string.IsNullOrWhiteSpace(rawQuery))
-        {
-            ApplyResults(local);
-        }
-
-        _ = RunDebouncedSearchAsync(rawQuery, cts.Token);
+        var delayMs = Math.Clamp(_config.SearchDebounceMs, 400, 2500);
+        _ = RunSearchPipelineAsync(rawQuery, delayMs, cts.Token);
     }
 
-    private async Task RunDebouncedSearchAsync(string rawQuery, CancellationToken ct)
+    private async Task RunSearchPipelineAsync(string rawQuery, int delayBeforeSearchMs, CancellationToken ct)
     {
         var cleaned = TitleNormalizer.CleanSearchQuery(rawQuery);
         if (string.IsNullOrWhiteSpace(cleaned))
@@ -978,18 +1223,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Cancel pending poster/probe enrichments from prior grid immediately so they stop competing for CPU/network.
+        _enrichCts?.Cancel();
+        LoadingMessage = $"Looking for matching games for \"{cleaned}\"...";
+        IsSearching = true;
+        StatusMessage = LoadingMessage;
+
         try
         {
-            await Task.Delay(Math.Clamp(_config.SearchDebounceMs, 80, 1000), ct);
-            IsSearching = true;
-            StatusMessage = $"Searching '{cleaned}'...";
+            if (delayBeforeSearchMs > 0)
+                await Task.Delay(delayBeforeSearchMs, ct);
 
+            // Execute local + remote search completely off the UI thread.
             var outcome = await Task.Run(() => _search.SearchAsync(rawQuery, SelectedSort, ct), ct);
             if (ct.IsCancellationRequested) return;
 
             ApplyResults(outcome.Results);
             IsNetworkOffline = outcome.NetworkOffline;
             StatusMessage = outcome.StatusMessage;
+
+            // Prompt user if NSFW results were hidden and setting is currently off.
+            if (!_config.ShowNsfwContent &&
+                (outcome.FilteredNsfwCount > 0 || (outcome.QueryLooksNsfw && outcome.Results.Count == 0)) &&
+                !string.Equals(_lastNsfwPromptQuery, cleaned, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastNsfwPromptQuery = cleaned;
+                NsfwPromptRequested?.Invoke(outcome.FilteredNsfwCount, rawQuery.Trim());
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1029,6 +1289,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(HasResults));
+        OnPropertyChanged(nameof(ShowEmptyMessage));
         SelectedIndex = Results.Count > 0 ? 0 : -1;
 
         _ = EnrichVisibleItemsAsync([.. Results], enrichCts.Token);
@@ -1058,7 +1319,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             });
         });
 
-        var probeTasks = items.Take(18).Select(item => ProbeSingleAsync(item, ct));
+        var probeTasks = items.Take(16).Select(item => ProbeSingleAsync(item, ct));
 
         try
         {
@@ -1330,6 +1591,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void RunSteamDiagnostics()
+    {
+        DiagnosticChecks.Clear();
+        var checks = _repair.Diagnose();
+        foreach (var c in checks)
+            DiagnosticChecks.Add(c);
+
+        var issues = checks.Count(c => !c.Healthy);
+        RepairStatusMessage = issues == 0
+            ? "All Steam and SteamTools checks passed."
+            : $"{issues} potential issue(s) detected. Use the repair actions below.";
+    }
+
+    private async Task RunRepairAsync(Func<Task<RepairActionResult>> action)
+    {
+        if (IsRepairBusy) return;
+        IsRepairBusy = true;
+        RepairLogs.Clear();
+        RepairStatusMessage = "Running repair...";
+        try
+        {
+            var res = await Task.Run(action);
+            RepairStatusMessage = res.Summary;
+            foreach (var d in res.Details)
+                RepairLogs.Add(d);
+            RunSteamDiagnostics();
+        }
+        catch (Exception ex)
+        {
+            RepairStatusMessage = $"Repair failed: {ex.Message}";
+        }
+        finally
+        {
+            IsRepairBusy = false;
+        }
+    }
+
+    private Task RunError54FixAsync()
+    {
+        var appId = TitleNormalizer.TryExtractAppId(Error54AppIdInput) ?? CloudTargetAppId;
+        return RunRepairAsync(() => _repair.FixGameError54Async(appId));
+    }
+
     private async Task CheckForUpdatesAsync()
     {
         if (IsCheckingUpdates) return;
@@ -1340,6 +1644,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var res = await _updater.CheckForUpdatesAsync();
             LastUpdateResult = res;
             UpdateStatusMessage = res.Message;
+            if (res.UpdateAvailable && ShowUpdateToastNotifications)
+                IsUpdateToastVisible = true;
         }
         finally
         {

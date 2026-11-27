@@ -2,24 +2,26 @@
 
 This document records every assumption and pragmatic technical choice made while building **STLoader**.
 
-## 1. Stack Selection, Icon & Theme Engine
+## 1. Stack Selection, Icon, Scrollbars & Theme Engine
 - Chose **C# .NET 8 + WPF (`net8.0-windows`)** for native Windows Registry integration, self-contained single-file portability, and low-overhead desktop rendering.
 - **Utilitarian Icon**: Multi-resolution (`16`, `32`, `48`, `256`) geometric `.ico` (`src/STLoader/Assets/app.ico`).
-- **Theme & Wavy Background**: Defaults to `SystemDefault` (`AppsUseLightTheme` Windows registry key), with manual `Dark` (`#0D0D0D` base, `#FFFFFF` text, `#00FF85` / `#1E90FF` / `#FF0099` accents) and `Light` (`#F4F7FB` base, icy-blue translucent Bezier wave ribbons). All dropdowns (`ComboBox` + `Popup`) use custom `ControlTemplate` resources so the Sort and Settings menus always match the active theme.
+- **Theme & Wavy Background**: Defaults to `SystemDefault` (`AppsUseLightTheme` Windows registry key), with manual `Dark` (`#0D0D0D` base, `#FFFFFF` text, `#00FF85` / `#1E90FF` / `#FF0099` accents) and `Light` (`#F4F7FB` base, icy-blue translucent Bezier wave ribbons).
+- **Custom Scrollbars & Dropdowns**: `App.xaml` overrides `ScrollBar` `ControlTemplate` for sleek rounded vertical/horizontal bars without default Aero grey buttons, and `ThemedCombo` replaces the default Windows white `ComboBox` popup.
 
-## 2. First-Load Prerequisites & Launch Reliability
-- **Prerequisite Check**: On first launch (`PrerequisitesChecked == false`), `PrerequisiteService` checks system `.NET 8.0 Desktop Runtime (x64)`, `Steam Client`, `SteamTools (hid.dll / config\stplug-in)`, and `Edge WebView2 Runtime`. When any prerequisite is missing, `PrerequisiteDialog` prompts the user to open official download pages or close the app (or re-check / ignore).
-- **Read-only Startup Safety**: `ConfigService`, `CacheService`, and `MainWindow` (for `WebView2` `UserDataFolder`) automatically fall back to `%LocalAppData%\STLoader` if `AppContext.BaseDirectory` is not writable, preventing silent launch failures when the portable exe is placed in protected directories.
+## 2. Lag-Free Debounced Search, Loader & Categories
+- **Typing Performance**: Removed synchronous per-keystroke catalog disk deserialization and UI grid rebuilds. `CacheService` keeps `catalog.json` cached in memory, while `MainViewModel` cancels stale enrichments, displays `"Looking for matching games..."`, waits `SearchDebounceMs` (`1100ms` default, or immediate on `Enter`), and executes search/ranking off the UI thread.
+- **Search By Category**: `SearchService.GetCuratedCategories()` + `SearchByCategoryAsync()` queries `store.steampowered.com/search/results/?tags={tagId}&category1=998&json=1`, parsing AppIDs and titles directly while displaying tinted header preview cards with category explanations.
 
-## 3. Media Playback, Artwork Fallback & Artifact Completeness
-- **Inline Steam-like Trailer & Screenshot Carousel**: Steam `appdetails` serves HLS v7 `.m3u8` master playlists (`hls_264_master.m3u8`) with separate video/audio streams that WPF `MediaElement` cannot decode. STLoader embeds `hls.min.js` as a resource and drives `Microsoft.Web.WebView2` for inline video playback alongside native screenshot viewing and a browser fallback button.
-- **Poster Fallback**: Newer Steam apps use hashed asset paths (`header_alt_assets_*.jpg`) rather than legacy `library_600x900.jpg`. `PosterService` falls back cleanly to `HeaderImageUrl`, `header.jpg`, and `StoreTinyImageUrl` before showing the neutral title placeholder.
-- **Missing Manifest Completion**: When a ZIP/Lua mirror provides `<AppID>.lua` containing `setManifestid(...)` without bundling `.manifest` files, `ArtifactService` automatically fetches the missing `{depotId}_{manifestId}.manifest` files from `ManifestHub` and writes them to `<SteamPath>\depotcache\` (and mirrors to `<SteamPath>\config\depotcache\` if that folder exists).
+## 3. NSFW Content Filtering
+- **Off by Default**: `AppConfig.ShowNsfwContent` defaults to `false`. `NsfwFilterService` inspects Steam `content_descriptors.ids` (`3` = Adult Only Sexual Content, `4` = Frequent Nudity/Sexual Content) — leaving normal M-rated games (`5` / `1` / `2`) visible — plus explicit adult query/title terms.
+- When NSFW results are filtered out (or an explicit NSFW query yields 0 safe results), `NsfwPromptDialog` offers to toggle `ShowNsfwContent` ON and re-run the search.
 
-## 4. Target Directory Mapping, Load & Unload
-- **Load**: Writes `<AppID>.lua` to `<SteamPath>\config\stplug-in\<AppID>.lua` (ensuring `addappid(<AppID>)`) and `*.manifest` to `<SteamPath>\depotcache\`. Streams timestamped live lines into the Confirm panel's **Processing Log**.
-- **Unload**: Backs up `<AppID>.lua` and unshared `<DepotID>_<ManifestID>.manifest` files to `backups/YYYYMMDD-HHMMSS/` before deleting them, preserving manifests referenced by other loaded `.lua` scripts.
+## 4. Media Carousel, Large Lightbox & Mouse Navigation
+- **Single Prev/Next Pair + Expand**: Kept one large `< Previous` / `Next >` button pair below the thumbnail strip plus an `Expand Larger` lightbox modal (`1040x680` max) for both screenshots and `WebView2` + `hls.min.js` trailer playback.
+- **Mouse Navigation**: Hooked `PreviewMouseDown` (`XButton1`/`XButton2`), `PreviewMouseWheel` over `MediaStripScroll`, and `WM_MOUSEHWHEEL` (`0x020E`) for mouse side-scroll and back/forward navigation.
 
-## 5. History, Settings, Auto-Update & Cloud Save/Achievement Sync
-- **Settings Tab**: Centralizes Theme (`SystemDefault`/`Dark`/`Light`), Auto-Update check from GitHub (`AutoUpdateFromRepo`, **off by default**), Cloud Save & Achievement Auto-Sync (`AutoBackupSavesToCloud` + guided setup instructions), paths, and prerequisite re-check.
-- **Loaded Per-Game Toggles**: `Loaded` view cards store per-AppID `SyncSaves`, `SyncAchievements`, and `SyncFiles` rules in `config.json` (`CloudBackup.PerAppRules`) without embedding OAuth credentials.
+## 5. Prerequisites, Updates, Toast, Cloud Sync & Credits
+- **First-Load Prerequisites**: Checks `.NET 8.0 Desktop Runtime (x64)`, `Steam Client`, `SteamTools`, and `Edge WebView2 Runtime`, prompting with official download links or close option if any are missing.
+- **Auto-Update & Top-Right Toast**: `AutoUpdateFromRepo` defaults to `false`; `ShowUpdateToastNotifications` defaults to `true` with a `"Turn Off Toast"` button directly on the top-right toast and a toggle in **Settings -> Updates & Notifications**.
+- **Loaded Per-Game Cloud Toggles & Credits**: `Loaded` cards store per-AppID `SyncSaves`/`SyncAchievements`/`SyncFiles` rules, and **Settings** includes guided Cloud Sync setup instructions plus a **Credits** section.
+- **Steam & SteamTools Diagnostics & Repair**: `SteamRepairService` diagnoses and fixes common issues (misplaced `.lua` files in `depotcache`, missing `addappid()`, corrupt `.lua`/`.manifest` headers, missing manifest references, stale Steam `appcache`/`httpcache`, `steam.cfg` conflicts, Steam restart, `steam://flushconfig`, Defender exclusion, SteamTools loader repair, and Error 54 SteamStub DRM unpacking via Steamless), backing up any modified or removed files to `backups/YYYYMMDD-HHMMSS/` first.

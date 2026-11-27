@@ -352,6 +352,115 @@ public sealed class STLoaderTests : IDisposable
     }
 
     [Fact]
+    public async Task NsfwFilter_HidesAdultContentByDefaultAndPrompts()
+    {
+        var config = new AppConfig { MaxRetries = 0, SteamPath = _tempDir };
+        Assert.False(config.ShowNsfwContent);
+        Assert.True(config.ShowUpdateToastNotifications);
+        Assert.True(config.SearchDebounceMs >= 1000);
+
+        Assert.False(NsfwFilterService.IsDescriptorNsfw([1, 2, 5]));
+        Assert.True(NsfwFilterService.IsDescriptorNsfw([3]));
+        Assert.True(NsfwFilterService.IsDescriptorNsfw([4, 5]));
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+        cache.UpsertCatalog([
+            new GameResult { AppId = 777001, Title = "Normal Adventure Game", IsNsfw = false },
+            new GameResult { AppId = 777002, Title = "Sample Hentai Visual Novel", IsNsfw = true }
+        ]);
+
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var search = new SearchService(config, cache, http, logger);
+
+        var hiddenOutcome = await search.SearchAsync("hentai");
+        Assert.Empty(hiddenOutcome.Results);
+        Assert.True(hiddenOutcome.QueryLooksNsfw);
+        Assert.Equal(1, hiddenOutcome.FilteredNsfwCount);
+
+        config.ShowNsfwContent = true;
+        var shownOutcome = await search.SearchAsync("hentai");
+        Assert.Single(shownOutcome.Results);
+        Assert.Equal(777002, shownOutcome.Results[0].AppId);
+    }
+
+    [Fact]
+    public void SearchService_ParsesCategoryItemsAndProvidesDescriptions()
+    {
+        var categories = SearchService.GetCuratedCategories();
+        Assert.True(categories.Count >= 10);
+        Assert.All(categories, c =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(c.Name));
+            Assert.False(string.IsNullOrWhiteSpace(c.Description));
+            Assert.True(c.PreviewAppId > 0);
+        });
+
+        var config = new AppConfig();
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var search = new SearchService(config, cache, http, logger);
+
+        const string sampleCategoryJson = """
+        {
+          "items": [
+            { "name": "Cyberpunk 2077", "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/capsule_sm_120.jpg" },
+            { "name": "Elden Ring", "logo": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/capsule_sm_120.jpg" }
+          ]
+        }
+        """;
+
+        var parsed = search.ParseSteamCategoryJson(Encoding.UTF8.GetBytes(sampleCategoryJson), "RPG");
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal(1091500, parsed[0].AppId);
+        Assert.Equal(1245620, parsed[1].AppId);
+    }
+
+    [Fact]
+    public async Task SteamRepairService_DiagnosesAndFixesMisplacedLuaCorruptManifestAndAddAppId()
+    {
+        var steamDir = Path.Combine(_tempDir, "Steam");
+        var stPluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        var depotDir = Path.Combine(steamDir, "depotcache");
+        Directory.CreateDirectory(stPluginDir);
+        Directory.CreateDirectory(depotDir);
+
+        File.WriteAllText(Path.Combine(steamDir, "steam.exe"), "stub");
+        File.WriteAllText(Path.Combine(steamDir, "hid.dll"), "stub");
+
+        // 1. Misplaced valid lua inside depotcache
+        File.WriteAllText(Path.Combine(depotDir, "3373670.lua"), "addappid(3373671, 0, \"abcd\")\n");
+        // 2. Corrupt HTML manifest in depotcache
+        File.WriteAllText(Path.Combine(depotDir, "111_222.manifest"), "<!DOCTYPE html>404</html>");
+        // 3. Valid lua in stplug-in missing addappid(814380)
+        File.WriteAllText(Path.Combine(stPluginDir, "814380.lua"), "addappid(814381, 1, \"abcd\")\n");
+
+        var config = new AppConfig { SteamPath = steamDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var repair = new SteamRepairService(config, http, backups, logger, Path.Combine(_tempDir, "downloads"));
+
+        var preChecks = repair.Diagnose();
+        Assert.Contains(preChecks, c => c.Name == "Misplaced Lua Files" && !c.Healthy);
+        Assert.Contains(preChecks, c => c.Name == "Depot Manifest Headers" && !c.Healthy);
+        Assert.Contains(preChecks, c => c.Name == "Lua Script Integrity" && !c.Healthy);
+
+        var res = await repair.RepairSteamToolsArtifactsAsync();
+        Assert.True(res.Succeeded);
+        Assert.False(File.Exists(Path.Combine(depotDir, "3373670.lua")));
+        Assert.True(File.Exists(Path.Combine(stPluginDir, "3373670.lua")));
+        Assert.False(File.Exists(Path.Combine(depotDir, "111_222.manifest")));
+        Assert.Contains("addappid(814380)", File.ReadAllText(Path.Combine(stPluginDir, "814380.lua")));
+
+        var postChecks = repair.Diagnose();
+        Assert.True(postChecks.First(c => c.Name == "Misplaced Lua Files").Healthy);
+        Assert.True(postChecks.First(c => c.Name == "Depot Manifest Headers").Healthy);
+        Assert.True(postChecks.First(c => c.Name == "Lua Script Integrity").Healthy);
+    }
+
+    [Fact]
     public void HistoryService_RecordsDeduplicatesAndClears()
     {
         var history = new HistoryService(Path.Combine(_tempDir, "cache"));

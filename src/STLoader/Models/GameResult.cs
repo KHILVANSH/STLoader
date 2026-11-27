@@ -20,9 +20,10 @@ public enum SortMode
 public enum ViewTabMode
 {
     Search = 0,
-    History = 1,
-    Loaded = 2,
-    Settings = 3
+    Categories = 1,
+    History = 2,
+    Loaded = 3,
+    Settings = 4
 }
 
 public enum MediaItemKind
@@ -45,6 +46,19 @@ public sealed class GameMediaItem
 }
 
 /// <summary>
+/// Curated category card for the Search By Category view.
+/// </summary>
+public sealed class CategoryDefinition
+{
+    public required int TagId { get; init; }
+    public required string Name { get; init; }
+    public required string Description { get; init; }
+    public required int PreviewAppId { get; init; }
+    public string PreviewImageUrl =>
+        $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{PreviewAppId}/header.jpg";
+}
+
+/// <summary>
 /// Represents a Steam game candidate returned from cache or remote sources.
 /// </summary>
 public sealed class GameResult
@@ -59,6 +73,7 @@ public sealed class GameResult
     public bool? HasLua { get; set; }
     public bool? HasManifest { get; set; }
     public bool IsInstalledInSteam { get; set; }
+    public bool IsNsfw { get; set; }
     public MatchKind MatchKind { get; set; } = MatchKind.Fuzzy;
     public int MatchScore { get; set; }
     public int PopularityRank { get; set; }
@@ -87,7 +102,7 @@ public sealed class ArtifactAvailability
 }
 
 /// <summary>
-/// Cached Steam Store metadata (release date, review/metacritic metrics, header image, trailers, and screenshots).
+/// Cached Steam Store metadata (release date, review/metacritic metrics, header art, NSFW descriptors, trailers, screenshots).
 /// </summary>
 public sealed class GameMetadata
 {
@@ -98,6 +113,8 @@ public sealed class GameMetadata
     public DateTimeOffset? ReleaseDateUtc { get; set; }
     public int RecommendationsCount { get; set; }
     public int MetacriticScore { get; set; }
+    public List<int> ContentDescriptorIds { get; set; } = [];
+    public bool IsNsfw { get; set; }
     public string? TrailerUrl { get; set; }
     public string? TrailerThumbnailUrl { get; set; }
     public string? TrailerTitle { get; set; }

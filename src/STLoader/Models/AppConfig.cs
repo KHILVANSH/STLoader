@@ -21,7 +21,9 @@ public sealed class AppConfig
     public string LogDir { get; set; } = "logs";
 
     public ThemePreference Theme { get; set; } = ThemePreference.SystemDefault;
+    public bool ShowNsfwContent { get; set; } = false;
     public bool AutoUpdateFromRepo { get; set; } = false;
+    public bool ShowUpdateToastNotifications { get; set; } = true;
     public string UpdateRepo { get; set; } = "KHILVANSH/STLoader";
     public bool PrerequisitesChecked { get; set; } = false;
 
@@ -29,7 +31,7 @@ public sealed class AppConfig
     public int RequestTimeoutSeconds { get; set; } = 12;
     public int MaxRetries { get; set; } = 2;
     public int RetryBaseDelayMs { get; set; } = 350;
-    public int SearchDebounceMs { get; set; } = 260;
+    public int SearchDebounceMs { get; set; } = 1100;
     public int SearchCacheTtlMinutes { get; set; } = 1440;
     public int ArtifactProbeCacheTtlMinutes { get; set; } = 360;
     public int MetadataCacheTtlMinutes { get; set; } = 1440;
@@ -45,12 +47,15 @@ public sealed class AppConfig
 }
 
 /// <summary>
-/// Configurable search, poster, trailer, and artifact endpoints.
+/// Configurable search, category, poster, trailer, and artifact endpoints.
 /// </summary>
 public sealed class SourceUrlConfig
 {
     public string SteamStoreSearch { get; set; } =
         "https://store.steampowered.com/api/storesearch/?term={query}&l=english&cc=US";
+
+    public string SteamCategorySearch { get; set; } =
+        "https://store.steampowered.com/search/results/?tags={tagId}&category1=998&json=1";
 
     public string SteamAppDetails { get; set; } =
         "https://store.steampowered.com/api/appdetails?appids={appId}";

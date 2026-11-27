@@ -9,11 +9,13 @@ public sealed record SearchOutcome(
     List<GameResult> Results,
     bool FromCacheOnly,
     bool NetworkOffline,
-    string StatusMessage);
+    string StatusMessage,
+    int FilteredNsfwCount = 0,
+    bool QueryLooksNsfw = false);
 
 /// <summary>
 /// Debounced game search: local cache first, remote fallback across Steam Store,
-/// steamtools.site, and SteamDB HTML parser.
+/// steamtools.site, SteamDB HTML parser, category browsing, and NSFW filtering.
 /// </summary>
 public sealed partial class SearchService
 {
@@ -21,6 +23,7 @@ public sealed partial class SearchService
     private readonly CacheService _cache;
     private readonly ResilientHttpClient _http;
     private readonly AppLogger _logger;
+    private readonly MetadataService? _metadata;
 
     [GeneratedRegex(@"<tr[^>]*class=[""'][^""']*\bapp\b[^""']*[""'][^>]*data-appid=[""'](\d+)[""'][^>]*>.*?<a[^>]*href=[""']/app/\d+/[^""']*[""'][^>]*>(.*?)</a>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline)]
@@ -30,53 +33,84 @@ public sealed partial class SearchService
         RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex SteamDbTitleRegex();
 
+    [GeneratedRegex(@"/apps/(\d+)/", RegexOptions.IgnoreCase)]
+    private static partial Regex AppIdInLogoRegex();
+
     [GeneratedRegex(@"<[^>]+>")]
     private static partial Regex HtmlTagRegex();
 
-    public SearchService(AppConfig config, CacheService cache, ResilientHttpClient http, AppLogger logger)
+    public SearchService(
+        AppConfig config,
+        CacheService cache,
+        ResilientHttpClient http,
+        AppLogger logger,
+        MetadataService? metadata = null)
     {
         _config = config;
         _cache = cache;
         _http = http;
         _logger = logger;
+        _metadata = metadata;
     }
+
+    public static IReadOnlyList<CategoryDefinition> GetCuratedCategories() =>
+    [
+        new CategoryDefinition { TagId = 19, Name = "Action", PreviewAppId = 814380, Description = "Fast-paced combat, reflex challenges, melee brawlers, and shooters." },
+        new CategoryDefinition { TagId = 122, Name = "RPG", PreviewAppId = 1245620, Description = "Character progression, quests, skill trees, and story-rich worlds." },
+        new CategoryDefinition { TagId = 9, Name = "Strategy", PreviewAppId = 289070, Description = "Tactical planning, grand 4X empires, RTS battles, and resource management." },
+        new CategoryDefinition { TagId = 599, Name = "Simulation", PreviewAppId = 227300, Description = "Authentic physics, city builders, life sims, and vehicle simulators." },
+        new CategoryDefinition { TagId = 21, Name = "Adventure", PreviewAppId = 1174180, Description = "Exploration, environmental puzzles, and narrative-focused journeys." },
+        new CategoryDefinition { TagId = 492, Name = "Indie", PreviewAppId = 367520, Description = "Creative, handcrafted, and experimental titles from independent studios." },
+        new CategoryDefinition { TagId = 699, Name = "Racing", PreviewAppId = 1551360, Description = "Arcade motorsport, open-world driving, drifting, and track competitions." },
+        new CategoryDefinition { TagId = 1667, Name = "Horror", PreviewAppId = 2050650, Description = "Atmospheric tension, psychological dread, and survival horror." },
+        new CategoryDefinition { TagId = 3859, Name = "Multiplayer", PreviewAppId = 553850, Description = "Online PvP, competitive arenas, and squad-based co-op experiences." },
+        new CategoryDefinition { TagId = 1695, Name = "Open World", PreviewAppId = 1091500, Description = "Vast non-linear sandboxes built for seamless exploration." },
+        new CategoryDefinition { TagId = 1662, Name = "Survival", PreviewAppId = 892970, Description = "Scavenging, base building, crafting, and enduring hostile worlds." },
+        new CategoryDefinition { TagId = 4182, Name = "Singleplayer", PreviewAppId = 292030, Description = "Curated solo campaigns crafted for uninterrupted one-player immersion." }
+    ];
 
     public List<GameResult> SearchLocalFirst(string rawQuery, SortMode sortMode = SortMode.Relevance)
     {
         var cleaned = TitleNormalizer.CleanSearchQuery(rawQuery);
         if (string.IsNullOrWhiteSpace(cleaned))
         {
-            var recent = _cache.GetRecentCatalog(40);
+            var recent = _cache.GetRecentCatalog(36);
             MarkInstalled(recent);
-            return SortResults(recent, sortMode);
+            var (filteredRecent, _) = ApplyNsfwFilter(recent);
+            return SortResults(filteredRecent, sortMode);
         }
 
         var (cached, _) = _cache.TryGetSearchResults(cleaned, _config.SearchCacheTtlMinutes);
-        var catalogMatches = _cache.SearchLocalCatalog(rawQuery, 40);
+        var catalogMatches = _cache.SearchLocalCatalog(rawQuery, 36);
 
         var merged = MergeAndRank(rawQuery, (cached ?? []).Concat(catalogMatches), sortMode);
         MarkInstalled(merged);
-        return merged;
+        var (filtered, _) = ApplyNsfwFilter(merged);
+        return filtered;
     }
 
     public async Task<SearchOutcome> SearchAsync(string rawQuery, SortMode sortMode = SortMode.Relevance, CancellationToken ct = default)
     {
         var cleaned = TitleNormalizer.CleanSearchQuery(rawQuery);
+        var queryNsfw = NsfwFilterService.IsQueryExplicitlyNsfw(rawQuery);
+
         if (string.IsNullOrWhiteSpace(cleaned))
         {
             return await BrowseBySortAsync(sortMode, ct).ConfigureAwait(false);
         }
 
         var (cachedResults, isFresh) = _cache.TryGetSearchResults(cleaned, _config.SearchCacheTtlMinutes);
-        var catalogMatches = _cache.SearchLocalCatalog(rawQuery, 40);
+        var catalogMatches = _cache.SearchLocalCatalog(rawQuery, 36);
 
         if (isFresh && cachedResults is { Count: > 0 })
         {
             var localMerged = MergeAndRank(rawQuery, cachedResults.Concat(catalogMatches), sortMode);
             MarkInstalled(localMerged);
-            _logger.Info("SEARCH", $"Cache hit for '{cleaned}' ({localMerged.Count} results)");
-            return new SearchOutcome(localMerged, FromCacheOnly: true, NetworkOffline: false,
-                $"Cached results ({localMerged.Count})");
+            await CheckNsfwMetadataForTopMatchesAsync(localMerged, rawQuery, ct).ConfigureAwait(false);
+            var (visibleCached, nsfwCachedCount) = ApplyNsfwFilter(localMerged);
+            _logger.Info("SEARCH", $"Cache hit for '{cleaned}' ({visibleCached.Count} visible, {nsfwCachedCount} nsfw filtered)");
+            return new SearchOutcome(visibleCached, FromCacheOnly: true, NetworkOffline: false,
+                $"Cached results ({visibleCached.Count})", nsfwCachedCount, queryNsfw);
         }
 
         var exactAppId = TitleNormalizer.TryExtractAppId(rawQuery);
@@ -104,39 +138,120 @@ public sealed partial class SearchService
         {
             var merged = MergeAndRank(rawQuery, remoteItems.Concat(catalogMatches), sortMode);
             MarkInstalled(merged);
+            await CheckNsfwMetadataForTopMatchesAsync(merged, rawQuery, ct).ConfigureAwait(false);
             _cache.SaveSearchResults(cleaned, merged);
-            _logger.Info("SEARCH", $"Remote search for '{cleaned}' returned {merged.Count} results");
-            return new SearchOutcome(merged, FromCacheOnly: false, NetworkOffline: false,
-                $"Found {merged.Count} results");
+            var (visible, nsfwCount) = ApplyNsfwFilter(merged);
+            _logger.Info("SEARCH", $"Remote search for '{cleaned}' returned {visible.Count} visible ({nsfwCount} nsfw filtered)");
+            return new SearchOutcome(visible, FromCacheOnly: false, NetworkOffline: false,
+                $"Found {visible.Count} results", nsfwCount, queryNsfw);
         }
 
-        // Fall back to stale cache or local catalog if remote failed or returned nothing.
         var fallback = MergeAndRank(rawQuery, (cachedResults ?? []).Concat(catalogMatches), sortMode);
         MarkInstalled(fallback);
+        var (visibleFallback, fallbackNsfw) = ApplyNsfwFilter(fallback);
 
         if (!anySourceSucceeded)
         {
             var firstErr = outcomes.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o.Error))?.Error
                 ?? "All remote sources unreachable";
-            var msg = fallback.Count > 0
-                ? $"Network unavailable ({firstErr}) — showing {fallback.Count} cached results"
+            var msg = visibleFallback.Count > 0
+                ? $"Network unavailable ({firstErr}) — showing {visibleFallback.Count} cached results"
                 : $"Network unavailable ({firstErr}) — no cached match for '{cleaned}'";
             _logger.Warn("SEARCH", msg);
-            return new SearchOutcome(fallback, FromCacheOnly: true, NetworkOffline: allOffline || !anySourceSucceeded, msg);
+            return new SearchOutcome(visibleFallback, FromCacheOnly: true, NetworkOffline: allOffline || !anySourceSucceeded,
+                msg, fallbackNsfw, queryNsfw);
         }
 
-        return new SearchOutcome(fallback, FromCacheOnly: false, NetworkOffline: false,
-            fallback.Count > 0 ? $"Found {fallback.Count} cached results" : $"No matches for '{cleaned}'");
+        return new SearchOutcome(visibleFallback, FromCacheOnly: false, NetworkOffline: false,
+            visibleFallback.Count > 0 ? $"Found {visibleFallback.Count} cached results" : $"No matches for '{cleaned}'",
+            fallbackNsfw, queryNsfw);
+    }
+
+    public async Task<SearchOutcome> SearchByCategoryAsync(CategoryDefinition category, SortMode sortMode = SortMode.Relevance, CancellationToken ct = default)
+    {
+        var cacheKey = $"__cat_{category.TagId}";
+        var (cached, isFresh) = _cache.TryGetSearchResults(cacheKey, _config.SearchCacheTtlMinutes);
+
+        if (isFresh && cached is { Count: > 0 })
+        {
+            MarkInstalled(cached);
+            var (visibleCached, nsfwCached) = ApplyNsfwFilter(cached);
+            var sortedCached = SortResults(visibleCached, sortMode);
+            return new SearchOutcome(sortedCached, true, false,
+                $"Category: {category.Name} ({sortedCached.Count} cached)", nsfwCached);
+        }
+
+        var url = _config.SourceUrls.SteamCategorySearch.Replace("{tagId}", category.TagId.ToString());
+        var res = await _http.GetAsync(url, ct).ConfigureAwait(false);
+
+        if (res.Success && res.Bytes is not null)
+        {
+            var parsed = ParseSteamCategoryJson(res.Bytes, category.Name);
+            if (parsed.Count > 0)
+            {
+                MarkInstalled(parsed);
+                _cache.SaveSearchResults(cacheKey, parsed);
+                var (visible, nsfwCount) = ApplyNsfwFilter(parsed);
+                var sorted = SortResults(visible, sortMode);
+                return new SearchOutcome(sorted, false, false,
+                    $"Category: {category.Name} ({sorted.Count} games)", nsfwCount);
+            }
+        }
+
+        var offline = !res.Success && res.FailureKind == NetworkFailureKind.OfflineOrBlocked;
+        var fallback = cached ?? _cache.GetRecentCatalog(24);
+        MarkInstalled(fallback);
+        var (visibleFallback, nsfwFb) = ApplyNsfwFilter(fallback);
+        return new SearchOutcome(SortResults(visibleFallback, sortMode), true, offline,
+            offline
+                ? $"Network unavailable — showing cached games for {category.Name}"
+                : $"Category {category.Name}: no remote matches",
+            nsfwFb);
+    }
+
+    public List<GameResult> ParseSteamCategoryJson(byte[] jsonBytes, string categoryName)
+    {
+        var list = new List<GameResult>();
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonBytes);
+            if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+                return list;
+
+            var rank = 1;
+            foreach (var item in items.EnumerateArray())
+            {
+                var name = item.TryGetProperty("name", out var nProp) ? nProp.GetString() : null;
+                var logo = item.TryGetProperty("logo", out var lProp) ? lProp.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(logo)) continue;
+
+                var m = AppIdInLogoRegex().Match(logo);
+                if (!m.Success || !int.TryParse(m.Groups[1].Value, out var appId) || appId <= 0)
+                    continue;
+
+                var gr = CreateGameResult(appId, name, $"Category:{categoryName}");
+                gr.PopularityRank = rank++;
+                gr.StoreTinyImageUrl = logo;
+                list.Add(gr);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("SEARCH", $"Category JSON parse error: {ex.Message}");
+        }
+
+        return list.DistinctBy(g => g.AppId).Take(36).ToList();
     }
 
     public async Task<SearchOutcome> BrowseBySortAsync(SortMode sortMode, CancellationToken ct = default)
     {
-        var cached = _cache.GetRecentCatalog(40);
+        var cached = _cache.GetRecentCatalog(36);
         if (sortMode == SortMode.Relevance && cached.Count > 0)
         {
             MarkInstalled(cached);
-            return new SearchOutcome(cached, FromCacheOnly: true, NetworkOffline: false,
-                $"Showing {cached.Count} cached games");
+            var (vis, nsfw) = ApplyNsfwFilter(cached);
+            return new SearchOutcome(vis, FromCacheOnly: true, NetworkOffline: false,
+                $"Showing {vis.Count} cached games", nsfw);
         }
 
         var url = _config.SourceUrls.SteamFeaturedCategories;
@@ -147,20 +262,22 @@ public sealed partial class SearchService
             if (parsed.Count > 0)
             {
                 _cache.UpsertCatalog(parsed);
-                var sorted = SortResults(parsed, sortMode);
+                var (vis, nsfw) = ApplyNsfwFilter(parsed);
+                var sorted = SortResults(vis, sortMode);
                 MarkInstalled(sorted);
                 return new SearchOutcome(sorted, FromCacheOnly: false, NetworkOffline: false,
-                    $"Showing {sorted.Count} {sortMode.ToString().ToLowerInvariant()} titles");
+                    $"Showing {sorted.Count} {sortMode.ToString().ToLowerInvariant()} titles", nsfw);
             }
         }
 
         MarkInstalled(cached);
         var offline = !res.Success && res.FailureKind == NetworkFailureKind.OfflineOrBlocked;
-        var fallbackSorted = SortResults(cached, sortMode);
+        var (visFb, nsfwFb) = ApplyNsfwFilter(cached);
+        var fallbackSorted = SortResults(visFb, sortMode);
         var msg = fallbackSorted.Count > 0
             ? (offline ? $"Network unavailable — showing {fallbackSorted.Count} cached games" : $"Showing {fallbackSorted.Count} cached games")
             : "Type a game name or Steam AppID to search.";
-        return new SearchOutcome(fallbackSorted, FromCacheOnly: true, NetworkOffline: offline, msg);
+        return new SearchOutcome(fallbackSorted, FromCacheOnly: true, NetworkOffline: offline, msg, nsfwFb);
     }
 
     public List<GameResult> GetLoadedSteamApps()
@@ -185,9 +302,12 @@ public sealed partial class SearchService
                     NormalizedTitle = catalogMatch.NormalizedTitle,
                     PosterUrl = catalogMatch.PosterUrl,
                     FallbackPosterUrl = catalogMatch.FallbackPosterUrl,
+                    HeaderImageUrl = catalogMatch.HeaderImageUrl,
+                    StoreTinyImageUrl = catalogMatch.StoreTinyImageUrl,
                     HasLua = true,
                     HasManifest = catalogMatch.HasManifest,
                     IsInstalledInSteam = true,
+                    IsNsfw = catalogMatch.IsNsfw,
                     Sources = ["stplug-in", .. catalogMatch.Sources],
                     CachedAtUtc = new DateTimeOffset(System.IO.File.GetLastWriteTimeUtc(file), TimeSpan.Zero)
                 }
@@ -224,6 +344,45 @@ public sealed partial class SearchService
                 .ThenBy(r => r.AppId)
                 .ToList()
         };
+    }
+
+    private (List<GameResult> Visible, int FilteredCount) ApplyNsfwFilter(IEnumerable<GameResult> items)
+    {
+        var list = items.ToList();
+        foreach (var item in list)
+        {
+            if (!item.IsNsfw && NsfwFilterService.IsGameNsfw(item))
+                item.IsNsfw = true;
+        }
+
+        if (_config.ShowNsfwContent)
+            return (list, 0);
+
+        var visible = list.Where(r => !r.IsNsfw).ToList();
+        return (visible, list.Count - visible.Count);
+    }
+
+    private async Task CheckNsfwMetadataForTopMatchesAsync(List<GameResult> items, string rawQuery, CancellationToken ct)
+    {
+        if (_config.ShowNsfwContent || _metadata is null || items.Count == 0)
+            return;
+
+        // Only probe top few matches or exact AppID when NSFW check isn't already known.
+        var toCheck = items.Take(NsfwFilterService.IsQueryExplicitlyNsfw(rawQuery) ? 5 : 3).ToList();
+        foreach (var item in toCheck)
+        {
+            if (item.IsNsfw) continue;
+            var meta = _cache.TryGetMetadata(item.AppId, _config.MetadataCacheTtlMinutes, allowStale: true);
+            if (meta is null && TitleNormalizer.TryExtractAppId(rawQuery) == item.AppId)
+            {
+                meta = await _metadata.GetMetadataAsync(item.AppId, ct).ConfigureAwait(false);
+            }
+
+            if (meta is not null && NsfwFilterService.IsGameNsfw(item, meta))
+            {
+                item.IsNsfw = true;
+            }
+        }
     }
 
     private static List<GameResult> ShuffleCopy(List<GameResult> list)
@@ -265,6 +424,8 @@ public sealed partial class SearchService
 
                     var gr = CreateGameResult(appId, name, $"Steam:{bucket}");
                     gr.PopularityRank = rank++;
+                    if (item.TryGetProperty("large_capsule_image", out var lc))
+                        gr.HeaderImageUrl = lc.GetString();
                     list.Add(gr);
                 }
             }
@@ -274,7 +435,7 @@ public sealed partial class SearchService
             _logger.Warn("SEARCH", $"Featured categories parse failed: {ex.Message}");
         }
 
-        return list.DistinctBy(g => g.AppId).Take(40).ToList();
+        return list.DistinctBy(g => g.AppId).Take(36).ToList();
     }
 
     private async Task<SourceSearchResult> SearchSteamStoreAsync(string query, CancellationToken ct)
@@ -390,17 +551,18 @@ public sealed partial class SearchService
 
         try
         {
-            using var doc = JsonDocument.Parse(res.Bytes);
-            if (doc.RootElement.TryGetProperty(appId.ToString(), out var appNode) &&
-                appNode.TryGetProperty("success", out var okProp) && okProp.GetBoolean() &&
-                appNode.TryGetProperty("data", out var dataNode) &&
-                dataNode.TryGetProperty("name", out var nameProp))
-            {
-                var name = nameProp.GetString();
-                if (!string.IsNullOrWhiteSpace(name))
-                    return SourceSearchResult.Ok([CreateGameResult(appId, name, "SteamAppDetails")]);
-            }
-            return SourceSearchResult.Ok([]);
+            var meta = MetadataService.ParseAppDetailsMetadata(appId, res.Bytes);
+            if (meta is null || string.IsNullOrWhiteSpace(meta.Title))
+                return SourceSearchResult.Ok([]);
+
+            var gr = CreateGameResult(appId, meta.Title, "SteamAppDetails");
+            gr.HeaderImageUrl = meta.HeaderImageUrl;
+            gr.IsNsfw = meta.IsNsfw;
+            gr.ReleaseDateUtc = meta.ReleaseDateUtc;
+            gr.ReleaseDateText = meta.ReleaseDateText;
+            gr.RecommendationsCount = meta.RecommendationsCount;
+            gr.MetacriticScore = meta.MetacriticScore;
+            return SourceSearchResult.Ok([gr]);
         }
         catch
         {
@@ -432,6 +594,7 @@ public sealed partial class SearchService
         NormalizedTitle = TitleNormalizer.NormalizeTitle(title),
         PosterUrl = _config.SourceUrls.PosterPrimary.Replace("{appId}", appId.ToString()),
         FallbackPosterUrl = _config.SourceUrls.PosterFallback.Replace("{appId}", appId.ToString()),
+        IsNsfw = NsfwFilterService.IsGameNsfw(new GameResult { AppId = appId, Title = title }),
         Sources = [source],
         CachedAtUtc = DateTimeOffset.UtcNow
     };
@@ -453,6 +616,7 @@ public sealed partial class SearchService
                 }
                 if (item.HasLua.HasValue && !existing.HasLua.HasValue) existing.HasLua = item.HasLua;
                 if (item.HasManifest.HasValue && !existing.HasManifest.HasValue) existing.HasManifest = item.HasManifest;
+                if (item.IsNsfw) existing.IsNsfw = true;
                 if (item.RecommendationsCount > existing.RecommendationsCount) existing.RecommendationsCount = item.RecommendationsCount;
                 if (item.MetacriticScore > existing.MetacriticScore) existing.MetacriticScore = item.MetacriticScore;
                 if (item.ReleaseDateUtc.HasValue && !existing.ReleaseDateUtc.HasValue) existing.ReleaseDateUtc = item.ReleaseDateUtc;
@@ -472,7 +636,7 @@ public sealed partial class SearchService
             }
         }
 
-        return SortResults(map.Values, sortMode).Take(60).ToList();
+        return SortResults(map.Values, sortMode).Take(36).ToList();
     }
 
     private void MarkInstalled(IEnumerable<GameResult> results)

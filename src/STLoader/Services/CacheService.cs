@@ -25,6 +25,7 @@ public sealed class CacheService
     private readonly string _metadataDir;
     private readonly string _catalogPath;
     private readonly object _catalogLock = new();
+    private List<GameResult>? _catalogMemoryCache;
 
     public CacheService(string cacheRoot)
     {
@@ -142,7 +143,7 @@ public sealed class CacheService
         foreach (var item in catalog)
         {
             var (kind, score) = TitleNormalizer.ScoreMatch(rawQuery, item.AppId, item.Title);
-            if (kind == MatchKind.ExactAppId || score >= 350)
+            if (kind == MatchKind.ExactAppId || score >= 900)
             {
                 scored.Add(new GameResult
                 {
@@ -226,6 +227,7 @@ public sealed class CacheService
                     .Take(2000)
                     .ToList();
 
+                _catalogMemoryCache = pruned;
                 Directory.CreateDirectory(_cacheRoot);
                 File.WriteAllText(_catalogPath, JsonSerializer.Serialize(pruned, JsonOptions));
             }
@@ -370,14 +372,23 @@ public sealed class CacheService
 
     private List<GameResult> LoadCatalogUnsafe()
     {
-        if (!File.Exists(_catalogPath)) return [];
+        if (_catalogMemoryCache is not null)
+            return _catalogMemoryCache;
+
+        if (!File.Exists(_catalogPath))
+        {
+            _catalogMemoryCache = [];
+            return _catalogMemoryCache;
+        }
         try
         {
-            return JsonSerializer.Deserialize<List<GameResult>>(File.ReadAllText(_catalogPath), JsonOptions) ?? [];
+            _catalogMemoryCache = JsonSerializer.Deserialize<List<GameResult>>(File.ReadAllText(_catalogPath), JsonOptions) ?? [];
+            return _catalogMemoryCache;
         }
         catch
         {
-            return [];
+            _catalogMemoryCache = [];
+            return _catalogMemoryCache;
         }
     }
 
