@@ -9,7 +9,7 @@
   "AutoUpdateFromRepo": false,
   "ShowUpdateToastNotifications": true,
   "UpdateRepo": "KHILVANSH/STLoader",
-  "FeedbackEndpointUrl": "",
+  "FeedbackEndpointUrl": "https://stloader-feedback.stloader.workers.dev",
   "PrerequisitesChecked": false,
   "ConnectTimeoutSeconds": 5,
   "RequestTimeoutSeconds": 12,
