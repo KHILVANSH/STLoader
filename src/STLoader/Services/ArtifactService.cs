@@ -192,105 +192,106 @@ public sealed partial class ArtifactService
     {
         var rawBase = _config.SourceUrls.ManifestHubRawBase.Replace("{appId}", appId.ToString()).TrimEnd('/');
         var treeUrl = _config.SourceUrls.ManifestHubTreeApi.Replace("{appId}", appId.ToString());
-
-        var filesToFetch = new List<string>();
-        var treeRes = await _http.GetAsync(treeUrl, ct).ConfigureAwait(false);
-        if (treeRes.Success && treeRes.Bytes is not null)
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(treeRes.Bytes);
-                if (doc.RootElement.TryGetProperty("tree", out var tree) && tree.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var entry in tree.EnumerateArray())
-                    {
-                        var path = entry.TryGetProperty("path", out var p) ? p.GetString() : null;
-                        if (string.IsNullOrWhiteSpace(path)) continue;
-                        if (ArtifactValidator.ClassifyExtension(path) is not null)
-                            filesToFetch.Add(path);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn("ARTIFACT", $"ManifestHub tree JSON parse failed: {ex.Message}");
-            }
-        }
-
         var downloaded = new List<ArtifactFile>();
 
-        // Ensure <appId>.lua is always fetched first if tree API was rate-limited or empty.
-        if (filesToFetch.Count == 0)
-            filesToFetch.Add($"{appId}.lua");
-
-        foreach (var fileName in filesToFetch.Distinct(StringComparer.OrdinalIgnoreCase))
+        // 1. Fetch <appId>.lua directly from raw.githubusercontent.com first (avoids 60/hr GitHub REST API rate limit).
+        var luaName = $"{appId}.lua";
+        var luaUrl = $"{rawBase}/{luaName}";
+        detailProgress?.Report($"Downloading {luaName}...");
+        var luaRes = await _http.GetAsync(luaUrl, ct).ConfigureAwait(false);
+        if (luaRes.Success && luaRes.Bytes is not null)
         {
-            ct.ThrowIfCancellationRequested();
-            var fileUrl = $"{rawBase}/{Uri.EscapeDataString(fileName)}";
-            detailProgress?.Report($"Downloading {fileName}...");
-
-            var res = await _http.GetAsync(fileUrl, ct).ConfigureAwait(false);
-            if (!res.Success || res.Bytes is null)
+            var check = ArtifactValidator.Validate(luaName, luaRes.Bytes);
+            if (check.IsValid)
             {
-                errors.Add($"ManifestHub {fileName}: {res.ErrorMessage}");
-                continue;
-            }
-
-            var validation = ArtifactValidator.Validate(fileName, res.Bytes);
-            if (!validation.IsValid)
-            {
-                _logger.Warn("VALIDATE", validation.Reason);
-                errors.Add(validation.Reason);
-                continue;
-            }
-
-            var kind = ArtifactValidator.ClassifyExtension(fileName);
-            if (kind is null) continue;
-
-            downloaded.Add(new ArtifactFile
-            {
-                FileName = Path.GetFileName(fileName),
-                Kind = kind.Value,
-                Content = res.Bytes,
-                SourceUrl = fileUrl,
-                CachedDownloadPath = string.Empty
-            });
-        }
-
-        // If tree API was skipped/rate-limited, parse setManifestid(...) from the lua to fetch manifests directly!
-        var luaFile = downloaded.FirstOrDefault(f => f.Kind == ArtifactKind.Lua);
-        if (luaFile is not null && !downloaded.Any(f => f.Kind == ArtifactKind.Manifest))
-        {
-            var luaText = Encoding.UTF8.GetString(luaFile.Content);
-            foreach (Match m in SetManifestIdRegex().Matches(luaText))
-            {
-                ct.ThrowIfCancellationRequested();
-                var manifestName = $"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest";
-                var manifestUrl = $"{rawBase}/{manifestName}";
-                detailProgress?.Report($"Downloading {manifestName}...");
-
-                var mRes = await _http.GetAsync(manifestUrl, ct).ConfigureAwait(false);
-                if (!mRes.Success || mRes.Bytes is null) continue;
-
-                var check = ArtifactValidator.Validate(manifestName, mRes.Bytes);
-                if (!check.IsValid)
-                {
-                    _logger.Warn("VALIDATE", check.Reason);
-                    continue;
-                }
-
                 downloaded.Add(new ArtifactFile
                 {
-                    FileName = manifestName,
-                    Kind = ArtifactKind.Manifest,
-                    Content = mRes.Bytes,
-                    SourceUrl = manifestUrl,
+                    FileName = luaName,
+                    Kind = ArtifactKind.Lua,
+                    Content = luaRes.Bytes,
+                    SourceUrl = luaUrl,
                     CachedDownloadPath = string.Empty
                 });
+
+                // Parse setManifestid(depotId, "manifestId") to fetch manifests via raw URL directly.
+                var luaText = Encoding.UTF8.GetString(luaRes.Bytes);
+                foreach (Match m in SetManifestIdRegex().Matches(luaText))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var manifestName = $"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest";
+                    var manifestUrl = $"{rawBase}/{manifestName}";
+                    detailProgress?.Report($"Downloading {manifestName}...");
+
+                    var mRes = await _http.GetAsync(manifestUrl, ct).ConfigureAwait(false);
+                    if (!mRes.Success || mRes.Bytes is null) continue;
+                    if (!ArtifactValidator.Validate(manifestName, mRes.Bytes).IsValid) continue;
+
+                    downloaded.Add(new ArtifactFile
+                    {
+                        FileName = manifestName,
+                        Kind = ArtifactKind.Manifest,
+                        Content = mRes.Bytes,
+                        SourceUrl = manifestUrl,
+                        CachedDownloadPath = string.Empty
+                    });
+                }
+            }
+            else
+            {
+                errors.Add(check.Reason);
+            }
+        }
+        else if (luaRes.StatusCode != 404)
+        {
+            errors.Add($"ManifestHub {luaName}: {luaRes.ErrorMessage}");
+        }
+
+        // 2. Only fall back to GitHub tree API if raw lua wasn't found or had no manifests yet.
+        if (downloaded.Count == 0 || !downloaded.Any(f => f.Kind == ArtifactKind.Manifest))
+        {
+            var treeRes = await _http.GetAsync(treeUrl, ct).ConfigureAwait(false);
+            if (treeRes.Success && treeRes.Bytes is not null)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(treeRes.Bytes);
+                    if (doc.RootElement.TryGetProperty("tree", out var tree) && tree.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var entry in tree.EnumerateArray())
+                        {
+                            var path = entry.TryGetProperty("path", out var p) ? p.GetString() : null;
+                            if (string.IsNullOrWhiteSpace(path)) continue;
+                            var fileName = Path.GetFileName(path);
+                            if (downloaded.Any(f => f.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+                                continue;
+                            var kind = ArtifactValidator.ClassifyExtension(fileName);
+                            if (kind is null) continue;
+
+                            var fileUrl = $"{rawBase}/{Uri.EscapeDataString(path)}";
+                            detailProgress?.Report($"Downloading {fileName}...");
+                            var fRes = await _http.GetAsync(fileUrl, ct).ConfigureAwait(false);
+                            if (!fRes.Success || fRes.Bytes is null) continue;
+                            if (!ArtifactValidator.Validate(fileName, fRes.Bytes).IsValid) continue;
+
+                            downloaded.Add(new ArtifactFile
+                            {
+                                FileName = fileName,
+                                Kind = kind.Value,
+                                Content = fRes.Bytes,
+                                SourceUrl = fileUrl,
+                                CachedDownloadPath = string.Empty
+                            });
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn("ARTIFACT", $"ManifestHub tree JSON parse failed: {ex.Message}");
+                }
             }
         }
 
-        if (luaFile is null && !downloaded.Any(f => f.Kind == ArtifactKind.Manifest))
+        if (!downloaded.Any(f => f.Kind == ArtifactKind.Lua) && !downloaded.Any(f => f.Kind == ArtifactKind.Manifest))
             return null;
 
         return new ArtifactBundle

@@ -113,7 +113,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isTrailerMuted = true;
     private string? _trailerError;
     private bool _isMediaExpanded;
-    private string _updateStatusMessage = "Auto-update check is disabled by default.";
+    private string _updateStatusMessage = $"Auto-update check is off (installed: v{UpdateService.GetCurrentVersionString()}).";
     private UpdateCheckResult? _lastUpdateResult;
     private bool _isCheckingUpdates;
     private bool _isUpdateToastVisible;
@@ -328,7 +328,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _configService.Save(_config);
                 OnPropertyChanged();
                 if (value) _ = CheckForUpdatesAsync();
-                else UpdateStatusMessage = "Auto-update check is disabled.";
+                else UpdateStatusMessage = $"Auto-update check is off (installed: v{CurrentVersionDisplay}).";
             }
         }
     }

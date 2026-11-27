@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Xml.Linq;
 using STLoader.Models;
 
 namespace STLoader.Services;
@@ -14,7 +15,8 @@ public sealed record UpdateCheckResult(
     string Message);
 
 /// <summary>
-/// Checks the configured GitHub repository releases when enabled (off by default) or requested manually.
+/// Checks the configured GitHub repository releases without hitting the 60/hr unauthenticated
+/// GitHub REST API rate limit by reading releases.atom first, with REST API as fallback.
 /// </summary>
 public sealed class UpdateService
 {
@@ -45,12 +47,29 @@ public sealed class UpdateService
                 "Update repository is not configured (expected owner/repo).");
         }
 
+        // 1. Primary: GitHub releases.atom (no 60/hr REST API rate limit).
+        var atomUrl = $"https://github.com/{repo}/releases.atom";
+        var atomRes = await _http.GetAsync(atomUrl, ct).ConfigureAwait(false);
+        if (atomRes.Success && atomRes.Bytes is not null)
+        {
+            var atomParsed = TryParseAtomFeed(repo, current, atomRes.AsUtf8String());
+            if (atomParsed is not null)
+            {
+                _logger.Info("UPDATE", atomParsed.Message);
+                return atomParsed;
+            }
+        }
+
+        // 2. Fallback: GitHub REST API.
         var apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
         var res = await _http.GetAsync(apiUrl, ct).ConfigureAwait(false);
         if (!res.Success || res.Bytes is null)
         {
+            var reason = res.StatusCode == 403
+                ? "GitHub API rate limit reached; try again shortly."
+                : res.ErrorMessage ?? "Network unavailable.";
             return new UpdateCheckResult(false, false, current, null, null, null,
-                $"Update check failed: {res.ErrorMessage}");
+                $"Could not check for updates ({reason})");
         }
 
         try
@@ -77,20 +96,10 @@ public sealed class UpdateService
             if (string.IsNullOrWhiteSpace(tag))
             {
                 return new UpdateCheckResult(true, false, current, null, htmlUrl, exeUrl,
-                    "No release tag found in repository.");
+                    $"Up to date (v{current}).");
             }
 
-            var cleanLatest = tag.TrimStart('v', 'V');
-            var hasNewer = Version.TryParse(cleanLatest, out var latestVer) &&
-                           Version.TryParse(current, out var curVer) &&
-                           latestVer > curVer;
-
-            var msg = hasNewer
-                ? $"Update available: {tag} (current {current})"
-                : $"Up to date ({current})";
-
-            _logger.Info("UPDATE", msg);
-            return new UpdateCheckResult(true, hasNewer, current, tag, htmlUrl, exeUrl, msg);
+            return BuildComparisonResult(current, tag, htmlUrl, exeUrl);
         }
         catch (Exception ex)
         {
@@ -98,5 +107,57 @@ public sealed class UpdateService
             return new UpdateCheckResult(false, false, current, null, null, null,
                 $"Update parse error: {ex.Message}");
         }
+    }
+
+    public UpdateCheckResult? TryParseAtomFeed(string repo, string current, string xml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            XNamespace atom = "http://www.w3.org/2005/Atom";
+            var entry = doc.Root?.Element(atom + "entry");
+            if (entry is null) return null;
+
+            var href = entry.Element(atom + "link")?.Attribute("href")?.Value;
+            if (string.IsNullOrWhiteSpace(href))
+            {
+                var idVal = entry.Element(atom + "id")?.Value;
+                if (!string.IsNullOrWhiteSpace(idVal))
+                {
+                    var lastSlash = idVal.LastIndexOf('/');
+                    if (lastSlash >= 0 && lastSlash < idVal.Length - 1)
+                    {
+                        var tagFromId = idVal[(lastSlash + 1)..];
+                        href = $"https://github.com/{repo}/releases/tag/{tagFromId}";
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(href)) return null;
+            var tag = href.TrimEnd('/').Split('/').LastOrDefault();
+            if (string.IsNullOrWhiteSpace(tag)) return null;
+
+            var assetUrl = $"https://github.com/{repo}/releases/download/{tag}/STLoader.exe";
+            return BuildComparisonResult(current, tag, href, assetUrl);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private UpdateCheckResult BuildComparisonResult(string current, string tag, string? htmlUrl, string? exeUrl)
+    {
+        var cleanLatest = tag.TrimStart('v', 'V');
+        var hasNewer = Version.TryParse(cleanLatest, out var latestVer) &&
+                       Version.TryParse(current, out var curVer) &&
+                       latestVer > curVer;
+
+        var msg = hasNewer
+            ? $"Update available: {tag} (installed: v{current})"
+            : $"Up to date (v{current}).";
+
+        _logger.Info("UPDATE", msg);
+        return new UpdateCheckResult(true, hasNewer, current, tag, htmlUrl, exeUrl, msg);
     }
 }

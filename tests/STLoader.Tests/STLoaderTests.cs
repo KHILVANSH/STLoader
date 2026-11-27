@@ -309,6 +309,28 @@ public sealed class STLoaderTests : IDisposable
             new StubHandler(_ => throw new HttpRequestException("offline")));
         var offlineRes = await new UpdateService(config, offlineHttp, logger).CheckForUpdatesAsync();
         Assert.False(offlineRes.Succeeded);
+
+        // Verify rate-limit-free Atom feed check works even when api.github.com would return 403.
+        const string atomXml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>tag:github.com,2008:Repository/123/v9.9.1</id>
+            <link type="text/html" rel="alternate" href="https://github.com/example/STLoader/releases/tag/v9.9.1"/>
+            <title>STLoader v9.9.1</title>
+          </entry>
+        </feed>
+        """;
+        var atomHandler = new StubHandler(req =>
+            req.RequestUri!.ToString().EndsWith("releases.atom")
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(atomXml) }
+                : new HttpResponseMessage(HttpStatusCode.Forbidden));
+        using var atomHttp = new ResilientHttpClient(config, logger, atomHandler);
+        var atomRes = await new UpdateService(config, atomHttp, logger).CheckForUpdatesAsync();
+        Assert.True(atomRes.Succeeded);
+        Assert.True(atomRes.UpdateAvailable);
+        Assert.Equal("v9.9.1", atomRes.LatestVersion);
+        Assert.Equal("https://github.com/example/STLoader/releases/download/v9.9.1/STLoader.exe", atomRes.AssetDownloadUrl);
     }
 
     [Fact]
