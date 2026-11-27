@@ -1,0 +1,365 @@
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using STLoader.Models;
+using STLoader.Services;
+using Xunit;
+
+namespace STLoader.Tests;
+
+public sealed class STLoaderTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public STLoaderTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "STLoaderTests_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir))
+                Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    [Fact]
+    public void TitleNormalizer_ExtractsExactAppId_AndStripsJunk()
+    {
+        Assert.Equal(814380, TitleNormalizer.TryExtractAppId("814380"));
+        Assert.Equal(814380, TitleNormalizer.TryExtractAppId("https://store.steampowered.com/app/814380/Sekiro/"));
+        Assert.Equal(814380, TitleNormalizer.TryExtractAppId("https://steamdb.info/app/814380/info/"));
+        Assert.Equal("sekiro shadows die twice", TitleNormalizer.NormalizeTitle("Sekiro™: Shadows Die Twice®"));
+        Assert.Equal("Hollow Knight", TitleNormalizer.CleanSearchQuery("  Hollow: Knight™!! "));
+    }
+
+    [Fact]
+    public void TitleNormalizer_PrefersExactAppId_OverFuzzyTitle()
+    {
+        var exact = TitleNormalizer.ScoreMatch("814380", 814380, "Sekiro: Shadows Die Twice");
+        var fuzzy = TitleNormalizer.ScoreMatch("814380", 814389, "814380 Simulator");
+        Assert.Equal(MatchKind.ExactAppId, exact.Kind);
+        Assert.True(exact.Score > fuzzy.Score);
+
+        var exactTitle = TitleNormalizer.ScoreMatch("sekiro shadows die twice", 814380, "Sekiro™: Shadows Die Twice");
+        var fuzzyTitle = TitleNormalizer.ScoreMatch("sekiro shadows die twice", 999, "Shadows Die Twice Clone");
+        Assert.Equal(MatchKind.ExactTitle, exactTitle.Kind);
+        Assert.True(exactTitle.Score > fuzzyTitle.Score);
+    }
+
+    [Fact]
+    public void ArtifactValidator_ValidatesLuaManifestAndRejectsHtmlErrors()
+    {
+        var validLua = Encoding.UTF8.GetBytes("addappid(814380)\nsetManifestid(814381,\"7598923580425802222\")\n");
+        Assert.True(ArtifactValidator.Validate("814380.lua", validLua).IsValid);
+
+        var htmlError = Encoding.UTF8.GetBytes("<!DOCTYPE html><html><body>403 Forbidden</body></html>");
+        Assert.False(ArtifactValidator.Validate("814380.lua", htmlError).IsValid);
+        Assert.False(ArtifactValidator.Validate("814381_123.manifest", htmlError).IsValid);
+        Assert.False(ArtifactValidator.Validate("814380.lua", []).IsValid);
+
+        var validManifest = new byte[] { 0xD0, 0x17, 0xF6, 0x71, 0x01, 0x02, 0x03, 0x04, 0, 0, 0, 0, 0, 0, 0, 0 };
+        Assert.True(ArtifactValidator.Validate("814381_7598923580425802222.manifest", validManifest).IsValid);
+
+        var badMagicManifest = new byte[] { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0, 0, 0, 0, 0, 0, 0, 0 };
+        Assert.False(ArtifactValidator.Validate("814381_7598923580425802222.manifest", badMagicManifest).IsValid);
+    }
+
+    [Fact]
+    public void BackupService_CreatesTimestampedBackupBeforeOverwrite()
+    {
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var backupSvc = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var target = Path.Combine(_tempDir, "steam", "config", "stplug-in", "814380.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "addappid(814380)\n-- old");
+
+        var sessionDir = backupSvc.CreateSessionDirectoryPath(new DateTime(2026, 11, 27, 16, 5, 30));
+        var backupFile = backupSvc.BackupIfExists(target, sessionDir, "stplug-in");
+
+        Assert.NotNull(backupFile);
+        Assert.Contains("20261127-160530", backupFile);
+        Assert.True(File.Exists(backupFile));
+        Assert.Equal("addappid(814380)\n-- old", File.ReadAllText(backupFile));
+    }
+
+    [Fact]
+    public void SearchService_ParsesSteamDbHtml()
+    {
+        var config = new AppConfig();
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => throw new HttpRequestException("offline")));
+        var search = new SearchService(config, cache, http, logger);
+
+        const string sampleHtml = """
+            <table>
+              <tr class="app" data-appid="814380">
+                <td>814380</td>
+                <td><a href="/app/814380/info/">Sekiro&trade;: Shadows Die Twice</a></td>
+              </tr>
+              <tr class="app" data-appid="1245620">
+                <td>1245620</td>
+                <td><a href="/app/1245620/info/">ELDEN RING</a></td>
+              </tr>
+            </table>
+            """;
+
+        var parsed = search.ParseSteamDbSearchHtml(sampleHtml);
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal(814380, parsed[0].AppId);
+        Assert.Equal("Sekiro™: Shadows Die Twice", parsed[0].Title);
+        Assert.Equal(1245620, parsed[1].AppId);
+    }
+
+    [Fact]
+    public async Task SearchService_DegradesGracefullyWhenNetworkBlocked_UsingLocalCache()
+    {
+        var config = new AppConfig { MaxRetries = 0, RetryBaseDelayMs = 50, SteamPath = _tempDir };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+
+        // Seed local catalog before going offline.
+        cache.UpsertCatalog([
+            new GameResult { AppId = 814380, Title = "Sekiro: Shadows Die Twice", Sources = ["SteamStore"] }
+        ]);
+
+        var offlineHandler = new StubHandler(_ =>
+            throw new HttpRequestException("Firewall blocked", new SocketException((int)SocketError.AccessDenied)));
+
+        using var http = new ResilientHttpClient(config, logger, offlineHandler);
+        var search = new SearchService(config, cache, http, logger);
+
+        var outcome = await search.SearchAsync("sekiro");
+        Assert.True(outcome.NetworkOffline);
+        Assert.True(outcome.FromCacheOnly);
+        Assert.Single(outcome.Results);
+        Assert.Equal(814380, outcome.Results[0].AppId);
+    }
+
+    [Fact]
+    public async Task SteamInstallerService_DownloadsValidatesBacksUpAndWritesToSteam()
+    {
+        var steamDir = Path.Combine(_tempDir, "Steam");
+        var stPluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        Directory.CreateDirectory(stPluginDir);
+        File.WriteAllText(Path.Combine(stPluginDir, "814380.lua"), "addappid(814380)\n-- previous");
+
+        var config = new AppConfig
+        {
+            SteamPath = steamDir,
+            MaxRetries = 0,
+            RetryBaseDelayMs = 50
+        };
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cacheDir = Path.Combine(_tempDir, "cache");
+        var cache = new CacheService(cacheDir);
+        var manifestBytes = new byte[] { 0xD0, 0x17, 0xF6, 0x71, 0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0, 0, 0, 0 };
+        var luaText = "addappid(814381, 1, \"abcd\")\nsetManifestid(814381, \"7598923580425802222\")\n";
+
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.Contains("api.github.com"))
+            {
+                const string treeJson = """{"tree":[{"path":"814380.lua"},{"path":"814381_7598923580425802222.manifest"}]}""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(treeJson, Encoding.UTF8, "application/json") };
+            }
+            if (url.EndsWith("814380.lua"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(luaText)) };
+            }
+            if (url.EndsWith(".manifest"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(manifestBytes) };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var artifacts = new ArtifactService(config, cache, http, logger, Path.Combine(_tempDir, "downloads"));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var installer = new SteamInstallerService(config, artifacts, backups, logger, cacheDir);
+
+        var game = new GameResult { AppId = 814380, Title = "Sekiro: Shadows Die Twice" };
+        var steps = new List<InstallStepProgress>();
+        var progress = new Progress<InstallStepProgress>(s => steps.Add(s));
+
+        var result = await installer.InstallAsync(game, progress);
+
+        Assert.True(result.Succeeded);
+        Assert.Single(result.BackedUpFiles);
+        Assert.Equal(2, result.WrittenFiles.Count);
+
+        var installedLua = File.ReadAllText(Path.Combine(stPluginDir, "814380.lua"));
+        Assert.Contains("addappid(814380)", installedLua);
+        Assert.True(File.Exists(Path.Combine(steamDir, "depotcache", "814381_7598923580425802222.manifest")));
+        Assert.True(File.Exists(result.LogFilePath));
+    }
+
+    [Fact]
+    public void SearchService_SortsByRelevanceTopNewestAndRandom()
+    {
+        var config = new AppConfig();
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var search = new SearchService(config, cache, http, logger);
+
+        var items = new List<GameResult>
+        {
+            new() { AppId = 100, Title = "Alpha", MatchKind = MatchKind.Fuzzy, MatchScore = 200, RecommendationsCount = 500, ReleaseDateUtc = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero) },
+            new() { AppId = 200, Title = "Beta", MatchKind = MatchKind.ExactTitle, MatchScore = 9000, RecommendationsCount = 100, ReleaseDateUtc = new DateTimeOffset(2025, 5, 1, 0, 0, 0, TimeSpan.Zero) },
+            new() { AppId = 300, Title = "Gamma", MatchKind = MatchKind.PrefixTitle, MatchScore = 7000, RecommendationsCount = 10000, MetacriticScore = 92, ReleaseDateUtc = new DateTimeOffset(2022, 3, 1, 0, 0, 0, TimeSpan.Zero) }
+        };
+
+        Assert.Equal(200, search.SortResults(items, SortMode.Relevance)[0].AppId);
+        Assert.Equal(300, search.SortResults(items, SortMode.Top)[0].AppId);
+        Assert.Equal(200, search.SortResults(items, SortMode.Newest)[0].AppId);
+        Assert.Equal(3, search.SortResults(items, SortMode.Random).Count);
+    }
+
+    [Fact]
+    public void MetadataService_ParsesTrailersAndMetrics()
+    {
+        const string json = """
+        {
+          "814380": {
+            "success": true,
+            "data": {
+              "name": "Sekiro",
+              "recommendations": { "total": 250000 },
+              "metacritic": { "score": 88 },
+              "release_date": { "date": "21 Mar, 2019" },
+              "movies": [
+                {
+                  "name": "Launch Trailer",
+                  "thumbnail": "https://example.invalid/thumb.jpg",
+                  "hls_h264": "https://example.invalid/trailer.m3u8"
+                }
+              ]
+            }
+          }
+        }
+        """;
+
+        var meta = MetadataService.ParseAppDetailsMetadata(814380, Encoding.UTF8.GetBytes(json));
+        Assert.NotNull(meta);
+        Assert.Equal(250000, meta.RecommendationsCount);
+        Assert.Equal(88, meta.MetacriticScore);
+        Assert.Equal(2019, meta.ReleaseDateUtc?.Year);
+        Assert.Equal("https://example.invalid/trailer.m3u8", meta.TrailerUrl);
+        Assert.Equal("Launch Trailer", meta.TrailerTitle);
+    }
+
+    [Fact]
+    public void HistoryService_RecordsDeduplicatesAndClears()
+    {
+        var history = new HistoryService(Path.Combine(_tempDir, "cache"));
+        history.Record(new GameResult { AppId = 10, Title = "First" }, "Viewed");
+        history.Record(new GameResult { AppId = 20, Title = "Second" }, "Loaded");
+        history.Record(new GameResult { AppId = 10, Title = "First" }, "Unloaded");
+
+        var list = history.GetHistory();
+        Assert.Equal(2, list.Count);
+        Assert.Equal(10, list[0].AppId);
+        Assert.Equal("Unloaded", list[0].LastAction);
+
+        history.Clear();
+        Assert.Empty(history.GetHistory());
+    }
+
+    [Fact]
+    public async Task SteamInstallerService_UnloadPreservesSharedManifestsAndBacksUp()
+    {
+        var steamDir = Path.Combine(_tempDir, "Steam");
+        var stPluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        var depotDir = Path.Combine(steamDir, "depotcache");
+        Directory.CreateDirectory(stPluginDir);
+        Directory.CreateDirectory(depotDir);
+
+        File.WriteAllText(Path.Combine(stPluginDir, "814380.lua"),
+            "addappid(814380)\nsetManifestid(814381,\"111\")\nsetManifestid(228990,\"222\")\n");
+        File.WriteAllText(Path.Combine(stPluginDir, "999999.lua"),
+            "addappid(999999)\nsetManifestid(228990,\"222\")\n");
+
+        File.WriteAllBytes(Path.Combine(depotDir, "814381_111.manifest"), [0xD0, 0x17, 0xF6, 0x71]);
+        File.WriteAllBytes(Path.Combine(depotDir, "228990_222.manifest"), [0xD0, 0x17, 0xF6, 0x71]);
+
+        var config = new AppConfig { SteamPath = steamDir };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cacheDir = Path.Combine(_tempDir, "cache");
+        var cache = new CacheService(cacheDir);
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var artifacts = new ArtifactService(config, cache, http, logger, Path.Combine(_tempDir, "downloads"));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var installer = new SteamInstallerService(config, artifacts, backups, logger, cacheDir);
+
+        var res = await installer.UnloadAsync(new GameResult { AppId = 814380, Title = "Sekiro" },
+            new Progress<InstallStepProgress>(_ => { }));
+
+        Assert.True(res.Succeeded);
+        Assert.False(File.Exists(Path.Combine(stPluginDir, "814380.lua")));
+        Assert.False(File.Exists(Path.Combine(depotDir, "814381_111.manifest")));
+        Assert.True(File.Exists(Path.Combine(depotDir, "228990_222.manifest")));
+        Assert.Equal(2, res.BackedUpFiles.Count);
+    }
+
+    [Fact]
+    public async Task CloudSaveService_BacksUpAndRestoresSavesAndAchievements()
+    {
+        var steamDir = Path.Combine(_tempDir, "Steam");
+        var cloudRoot = Path.Combine(_tempDir, "CloudDrive");
+        Directory.CreateDirectory(cloudRoot);
+
+        var saveDir = Path.Combine(steamDir, "userdata", "1000001", "814380", "remote");
+        var statsDir = Path.Combine(steamDir, "appcache", "stats");
+        Directory.CreateDirectory(saveDir);
+        Directory.CreateDirectory(statsDir);
+
+        var saveFile = Path.Combine(saveDir, "slot0.sl2");
+        var achFile = Path.Combine(statsDir, "UserGameStats_1000001_814380.bin");
+        File.WriteAllText(saveFile, "save-payload-v1");
+        File.WriteAllBytes(achFile, [1, 2, 3, 4]);
+
+        var config = new AppConfig
+        {
+            SteamPath = steamDir,
+            CloudBackup = new CloudBackupConfig { SyncFolder = cloudRoot }
+        };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var cloud = new CloudSaveService(config, backups, logger);
+
+        var backupReport = await cloud.BackupAppAsync(814380, "Sekiro");
+        Assert.True(backupReport.Succeeded);
+        Assert.Equal(2, backupReport.IncludedFiles.Count);
+        Assert.True(File.Exists(backupReport.ArchivePath));
+
+        // Simulate Steam reinstall wiping userdata & stats.
+        Directory.Delete(Path.Combine(steamDir, "userdata"), recursive: true);
+        Directory.Delete(statsDir, recursive: true);
+
+        var restoreReport = await cloud.RestoreAppAsync(814380);
+        Assert.True(restoreReport.Succeeded);
+        Assert.Equal("save-payload-v1", File.ReadAllText(saveFile));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(achFile));
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
+}

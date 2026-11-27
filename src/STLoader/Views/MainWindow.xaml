@@ -1,0 +1,874 @@
+<Window x:Class="STLoader.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:STLoader.Converters"
+        Title="STLoader"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="1220"
+        Height="780"
+        MinWidth="860"
+        MinHeight="580"
+        Background="{StaticResource BgWindow}"
+        Foreground="{StaticResource TextPrimary}"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
+        <conv:BoolToVisibilityConverter x:Key="InvBoolToVis" Invert="True"/>
+        <conv:NullToVisibilityConverter x:Key="NullToVis"/>
+
+        <Style x:Key="ToolButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource BgCard}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefault}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BgHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NavTabRadio" TargetType="RadioButton">
+            <Setter Property="Background" Value="{StaticResource BgCard}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefault}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,3"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHover}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryAccentButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkCombo" TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource BgCard}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefault}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Single Search Header + Sort + View Tabs -->
+        <Border Grid.Row="0"
+                Background="{StaticResource BgPanel}"
+                BorderBrush="{StaticResource BorderDefault}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="STLOADER"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondary}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0"/>
+
+                <Border Grid.Column="1"
+                        Background="{StaticResource BgWindow}"
+                        BorderBrush="{StaticResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="3"
+                        Padding="8,5">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox x:Name="SearchBox"
+                                 Grid.Column="0"
+                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 Background="Transparent"
+                                 Foreground="{StaticResource TextPrimary}"
+                                 CaretBrush="{StaticResource TextPrimary}"
+                                 BorderThickness="0"
+                                 FontSize="13"
+                                 VerticalContentAlignment="Center"
+                                 PreviewKeyDown="SearchBox_PreviewKeyDown"/>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="Search game title or AppID...  (/ or Ctrl+F)"
+                                   Foreground="{StaticResource TextMuted}"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   Visibility="{Binding Text.IsEmpty, ElementName=SearchBox, Converter={StaticResource BoolToVis}}"/>
+
+                        <TextBlock Grid.Column="1"
+                                   Text="SEARCHING"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,0"
+                                   Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+                </Border>
+
+                <!-- Sort Selector -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock Text="Sort:" Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <ComboBox ItemsSource="{Binding SortModes}"
+                              SelectedItem="{Binding SelectedSort, Mode=TwoWay}"
+                              Style="{StaticResource DarkCombo}"
+                              Width="96"/>
+                    <Button Content="Shuffle"
+                            Style="{StaticResource ToolButton}"
+                            Padding="7,3"
+                            FontSize="11"
+                            Margin="4,0,0,0"
+                            Command="{Binding ReshuffleCommand}"
+                            Visibility="{Binding IsRandomSort, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+
+                <!-- View Tabs: Results / History / Loaded -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <RadioButton Content="Results" Style="{StaticResource NavTabRadio}" GroupName="ViewTab" IsChecked="{Binding IsSearchTab, Mode=TwoWay}" Margin="0,0,4,0"/>
+                    <RadioButton Content="History" Style="{StaticResource NavTabRadio}" GroupName="ViewTab" IsChecked="{Binding IsHistoryTab, Mode=TwoWay}" Margin="0,0,4,0"/>
+                    <RadioButton Content="Loaded" Style="{StaticResource NavTabRadio}" GroupName="ViewTab" IsChecked="{Binding IsLoadedTab, Mode=TwoWay}"/>
+                    <Button Content="Clear"
+                            Style="{StaticResource ToolButton}"
+                            Padding="6,3"
+                            FontSize="11"
+                            Margin="4,0,0,0"
+                            Command="{Binding ClearHistoryCommand}"
+                            Visibility="{Binding IsHistoryTab, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 1: Dense Environment, Cloud Sync Toggle & Network Status Strip -->
+        <Border Grid.Row="1"
+                Background="{StaticResource BgWindow}"
+                BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="0,0,0,1"
+                Padding="12,5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Steam:" Foreground="{StaticResource TextMuted}" Margin="0,0,5,0"/>
+                    <TextBlock Text="{Binding SteamPathDisplay}" Foreground="{StaticResource TextSecondary}" Margin="0,0,8,0"/>
+                    <Button Content="Change"
+                            Style="{StaticResource ToolButton}"
+                            Padding="7,2"
+                            FontSize="11"
+                            Click="ChangeSteamPath_Click"
+                            Margin="0,0,12,0"/>
+                    <TextBlock Text="{Binding SteamToolsLoaderStatus}" Foreground="{StaticResource TextMuted}"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{StaticResource BgBadge}"
+                            BorderBrush="{StaticResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="7,2"
+                            Margin="0,0,8,0"
+                            Visibility="{Binding IsNetworkOffline, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="OFFLINE / FIREWALL BLOCKED - LOCAL CACHE MODE"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                    </Border>
+                    <Button Content="Cloud Save Sync (Optional)"
+                            Style="{StaticResource ToolButton}"
+                            Padding="8,2"
+                            FontSize="11"
+                            Command="{Binding ToggleCloudPanelCommand}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 2: Optional Cloud Save & Achievement Sync Bar (collapsed by default) -->
+        <Border Grid.Row="2"
+                Background="{StaticResource BgPanel}"
+                BorderBrush="{StaticResource BorderDefault}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8"
+                Visibility="{Binding IsCloudPanelOpen, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Cloud Target:" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="{Binding EffectiveCloudRootDisplay}" Foreground="{StaticResource TextSecondary}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button Content="Pick Folder" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="11" Click="BrowseCloudFolder_Click" Margin="0,0,8,0"/>
+
+                        <ItemsControl ItemsSource="{Binding DetectedCloudFolders}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding}"
+                                            Style="{StaticResource ToolButton}"
+                                            Padding="6,2"
+                                            FontSize="10"
+                                            Margin="0,0,4,0"
+                                            Click="UseDetectedCloudFolder_Click"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox Content="Saves" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <CheckBox Content="Achievements" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <CheckBox Content="Lua" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <Button Content="Backup Game" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding BackupCloudCommand}" Margin="0,0,5,0"/>
+                        <Button Content="Restore Game" Style="{StaticResource ToolButton}" Padding="8,3" FontSize="11" Command="{Binding RestoreCloudCommand}"/>
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,5,0,0">
+                    <TextBlock Text="Selected:" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,0,5,0"/>
+                    <TextBlock Text="{Binding CloudTargetLabel}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,0,12,0"/>
+                    <TextBlock Text="rclone remote (optional):" Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBox Text="{Binding CloudRcloneRemote, UpdateSourceTrigger=PropertyChanged}"
+                             Width="160"
+                             Background="{StaticResource BgWindow}"
+                             Foreground="{StaticResource TextPrimary}"
+                             BorderBrush="{StaticResource BorderDefault}"
+                             BorderThickness="1"
+                             FontSize="11"
+                             Padding="4,1"
+                             Margin="0,0,12,0"/>
+                    <TextBlock Text="{Binding CloudStatusMessage}" Foreground="{StaticResource TextPrimary}" FontSize="11" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 3: Main Content (Poster Grid + Docked Confirm Panel) -->
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Poster Grid -->
+            <Grid Grid.Column="0">
+                <ListBox x:Name="ResultsList"
+                         ItemsSource="{Binding Results}"
+                         SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="8"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.CanContentScroll="False"
+                         VirtualizingPanel.IsVirtualizing="False"
+                         PreviewKeyDown="ResultsList_PreviewKeyDown">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="5"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <EventSetter Event="MouseLeftButtonUp" Handler="ResultItem_MouseLeftButtonUp"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="CardBorder"
+                                                Width="158"
+                                                Background="{StaticResource BgCard}"
+                                                BorderBrush="{StaticResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="6"
+                                                Cursor="Hand">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="CardBorder" Property="Background" Value="{StaticResource BgHover}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                                <Setter TargetName="CardBorder" Property="Background" Value="{StaticResource BgHover}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <!-- Fixed 2:3 Poster Frame (144 x 216, max 4px radius) -->
+                                <Border Width="144"
+                                        Height="216"
+                                        Background="#10141B"
+                                        BorderBrush="{StaticResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="3"
+                                        ClipToBounds="True">
+                                    <Grid>
+                                        <Image Source="{Binding Poster}"
+                                               Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               Visibility="{Binding HasPoster, Converter={StaticResource BoolToVis}}"/>
+
+                                        <!-- Neutral Title Placeholder -->
+                                        <Grid Margin="10"
+                                              Visibility="{Binding ShowPlaceholder, Converter={StaticResource BoolToVis}}">
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}"
+                                                           Foreground="{StaticResource TextSecondary}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           TextAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           MaxHeight="120"/>
+                                                <TextBlock Text="{Binding AppIdLabel}"
+                                                           Foreground="{StaticResource TextMuted}"
+                                                           FontSize="11"
+                                                           FontFamily="Consolas"
+                                                           TextAlignment="Center"
+                                                           Margin="0,6,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Top-left loaded flag if in stplug-in -->
+                                        <Border VerticalAlignment="Top"
+                                                HorizontalAlignment="Left"
+                                                Margin="4"
+                                                Padding="4,1"
+                                                Background="#D913171F"
+                                                BorderBrush="{StaticResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="2"
+                                                Visibility="{Binding IsInstalledInSteam, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="LOADED" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                        </Border>
+
+                                        <!-- History action badge when viewing history -->
+                                        <Border VerticalAlignment="Bottom"
+                                                HorizontalAlignment="Left"
+                                                Margin="4"
+                                                Padding="4,1"
+                                                Background="#D913171F"
+                                                BorderBrush="{StaticResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="2"
+                                                Visibility="{Binding HistoryActionLabel, Converter={StaticResource NullToVis}}">
+                                            <TextBlock Text="{Binding HistoryActionLabel}" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Title -->
+                                <TextBlock Text="{Binding Title}"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"
+                                           TextWrapping="NoWrap"
+                                           Margin="0,6,0,2"
+                                           ToolTip="{Binding Title}"/>
+
+                                <!-- AppID + Artifact Badges -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding AppIdLabel}"
+                                               Foreground="{StaticResource TextMuted}"
+                                               FontFamily="Consolas"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"/>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Border Background="{StaticResource BgBadge}"
+                                                BorderBrush="{StaticResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="2"
+                                                Padding="4,1"
+                                                Margin="0,0,3,0">
+                                            <TextBlock Text="{Binding LuaBadgeText}"
+                                                       FontSize="10"
+                                                       Foreground="{StaticResource TextSecondary}"/>
+                                        </Border>
+                                        <Border Background="{StaticResource BgBadge}"
+                                                BorderBrush="{StaticResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="2"
+                                                Padding="4,1">
+                                            <TextBlock Text="{Binding ManifestBadgeText}"
+                                                       FontSize="10"
+                                                       Foreground="{StaticResource TextSecondary}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Empty State -->
+                <TextBlock Text="{Binding StatusMessage}"
+                           Foreground="{StaticResource TextMuted}"
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False"
+                           Visibility="{Binding HasResults, Converter={StaticResource InvBoolToVis}}"/>
+            </Grid>
+
+            <!-- Docked Confirm, Trailer & Load/Unload Panel -->
+            <Border Grid.Column="1"
+                    Width="410"
+                    Background="{StaticResource BgPanel}"
+                    BorderBrush="{StaticResource BorderDefault}"
+                    BorderThickness="1,0,0,0"
+                    Visibility="{Binding IsConfirmOpen, Converter={StaticResource BoolToVis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <!-- Confirm Header -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{Binding ConfirmGame.Title}"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ConfirmGame.AppIdLabel}"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ConfirmGame.MetadataSummary}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextMuted}"
+                                           Margin="0,2,0,0"
+                                           Visibility="{Binding ConfirmGame.MetadataSummary, Converter={StaticResource NullToVis}}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="Close (Esc)"
+                                    Style="{StaticResource ToolButton}"
+                                    Command="{Binding CloseConfirmCommand}"
+                                    VerticalAlignment="Top"/>
+                        </Grid>
+
+                        <!-- Large 2:3 Poster + Trailer Side-by-Side or Stacked -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Large 2:3 Poster (148 x 222) -->
+                            <Border Grid.Column="0"
+                                    Width="148"
+                                    Height="222"
+                                    Background="#10141B"
+                                    BorderBrush="{StaticResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    ClipToBounds="True">
+                                <Grid>
+                                    <Image Source="{Binding ConfirmGame.Poster}"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding ConfirmGame.HasPoster, Converter={StaticResource BoolToVis}}"/>
+                                    <StackPanel VerticalAlignment="Center"
+                                                HorizontalAlignment="Center"
+                                                Margin="10"
+                                                Visibility="{Binding ConfirmGame.ShowPlaceholder, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding ConfirmGame.Title}"
+                                                   Foreground="{StaticResource TextSecondary}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding ConfirmGame.AppIdLabel}"
+                                                   Foreground="{StaticResource TextMuted}"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   TextAlignment="Center"
+                                                   Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Trailer Box -->
+                            <Border Grid.Column="1"
+                                    Margin="10,0,0,0"
+                                    Background="{StaticResource BgCard}"
+                                    BorderBrush="{StaticResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="8"
+                                    Visibility="{Binding ConfirmGame.HasTrailer, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="TRAILER" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding ConfirmGame.TrailerTitle}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,0,6"/>
+
+                                    <Border Height="126"
+                                            Background="#0B0E13"
+                                            BorderBrush="{StaticResource BorderSubtle}"
+                                            BorderThickness="1"
+                                            CornerRadius="2"
+                                            ClipToBounds="True">
+                                        <Grid>
+                                            <Image Source="{Binding ConfirmGame.TrailerThumbnailUrl}"
+                                                   Stretch="UniformToFill"
+                                                   Visibility="{Binding IsTrailerPlaying, Converter={StaticResource InvBoolToVis}}"/>
+                                            <MediaElement x:Name="TrailerPlayer"
+                                                          LoadedBehavior="Manual"
+                                                          UnloadedBehavior="Stop"
+                                                          IsMuted="{Binding IsTrailerMuted}"
+                                                          Stretch="Uniform"
+                                                          MediaFailed="TrailerPlayer_MediaFailed"
+                                                          Visibility="{Binding IsTrailerPlaying, Converter={StaticResource BoolToVis}}"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <Button Content="Play" Style="{StaticResource ToolButton}" Padding="8,2" FontSize="11" Click="PlayTrailer_Click" Margin="0,0,4,0"/>
+                                        <Button Content="Stop" Style="{StaticResource ToolButton}" Padding="8,2" FontSize="11" Click="StopTrailer_Click" Margin="0,0,4,0"/>
+                                        <Button Content="Mute" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="11" Click="ToggleMuteTrailer_Click" Margin="0,0,4,0"/>
+                                        <Button Content="Browser" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="11" Click="OpenTrailerBrowser_Click"/>
+                                    </StackPanel>
+
+                                    <TextBlock Text="{Binding TrailerError}"
+                                               FontSize="10"
+                                               Foreground="{StaticResource TextMuted}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0"
+                                               Visibility="{Binding TrailerError, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Artifact & Target Metadata Table -->
+                        <Border Background="{StaticResource BgCard}"
+                                BorderBrush="{StaticResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="8"
+                                Margin="0,0,0,10">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Border Background="{StaticResource BgBadge}" BorderBrush="{StaticResource BorderDefault}" BorderThickness="1" CornerRadius="2" Padding="5,2" Margin="0,0,5,0">
+                                        <TextBlock Text="{Binding ConfirmGame.MatchLabel}" FontSize="10" Foreground="{StaticResource TextPrimary}"/>
+                                    </Border>
+                                    <Border Background="{StaticResource BgBadge}" BorderBrush="{StaticResource BorderDefault}" BorderThickness="1" CornerRadius="2" Padding="5,2" Margin="0,0,5,0">
+                                        <TextBlock Text="{Binding ConfirmGame.LuaBadgeText}" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                                    </Border>
+                                    <Border Background="{StaticResource BgBadge}" BorderBrush="{StaticResource BorderDefault}" BorderThickness="1" CornerRadius="2" Padding="5,2">
+                                        <TextBlock Text="{Binding ConfirmGame.ManifestBadgeText}" FontSize="10" Foreground="{StaticResource TextSecondary}"/>
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock Text="Lua Target:" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                                <TextBlock Text="{Binding ConfirmLuaTargetPath}" Foreground="{StaticResource TextSecondary}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,5"/>
+
+                                <TextBlock Text="Manifest Target:" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                                <TextBlock Text="{Binding ConfirmManifestTargetDir}" Foreground="{StaticResource TextSecondary}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,5"/>
+
+                                <TextBlock Text="Local Status:" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                                <TextBlock Text="{Binding ConfirmGame.LuaTargetHint}" Foreground="{StaticResource TextSecondary}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Primary Load / Add to Steam + Unload Action -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Content="{Binding ConfirmGame.PrimaryActionLabel}"
+                                    Style="{StaticResource PrimaryAccentButton}"
+                                    Command="{Binding AddToSteamCommand}"/>
+
+                            <Button Grid.Column="1"
+                                    Content="Unload"
+                                    Style="{StaticResource ToolButton}"
+                                    Padding="12,8"
+                                    FontSize="12"
+                                    Margin="8,0,0,0"
+                                    Command="{Binding UnloadFromSteamCommand}"
+                                    Visibility="{Binding ConfirmGame.IsInstalledInSteam, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+
+                        <!-- Progress Bar -->
+                        <ProgressBar Minimum="0"
+                                     Maximum="100"
+                                     Height="4"
+                                     Value="{Binding InstallProgressPercent, Mode=OneWay}"
+                                     Background="{StaticResource BgWindow}"
+                                     Foreground="{StaticResource AccentBrush}"
+                                     BorderBrush="{StaticResource BorderDefault}"
+                                     BorderThickness="1"
+                                     Margin="0,0,0,8"
+                                     Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
+
+                        <!-- Per-Step Progress -->
+                        <Border Background="{StaticResource BgCard}"
+                                BorderBrush="{StaticResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="8"
+                                Margin="0,0,0,10">
+                            <ItemsControl ItemsSource="{Binding InstallSteps}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding Marker}"
+                                                       FontFamily="Consolas"
+                                                       FontSize="11">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="12"
+                                                           Foreground="{StaticResource TextPrimary}"/>
+                                                <TextBlock Text="{Binding Detail}"
+                                                           FontSize="11"
+                                                           Foreground="{StaticResource TextMuted}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding Detail, Converter={StaticResource NullToVis}}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
+                        <!-- Final Result: Success or Failure with File Paths -->
+                        <Border Background="{StaticResource BgCard}"
+                                BorderBrush="{StaticResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="8"
+                                Visibility="{Binding HasInstallResult, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="SUCCESS"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           Visibility="{Binding InstallSucceeded, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="FAILED"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           Visibility="{Binding InstallFailed, Converter={StaticResource BoolToVis}}"/>
+
+                                <TextBlock Text="{Binding InstallResult.Summary}"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,0,6"/>
+
+                                <TextBlock Text="{Binding InstallResult.ErrorMessage}"
+                                           Foreground="{StaticResource TextPrimary}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,6"
+                                           Visibility="{Binding InstallResult.ErrorMessage, Converter={StaticResource NullToVis}}"/>
+
+                                <TextBlock Text="{Binding FilesSectionHeader}"
+                                           Foreground="{StaticResource TextMuted}"
+                                           FontSize="11"
+                                           Visibility="{Binding InstallSucceeded, Converter={StaticResource BoolToVis}}"/>
+                                <ItemsControl ItemsSource="{Binding InstallResult.WrittenFiles}" Margin="0,2,0,6">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}"
+                                                       FontFamily="Consolas"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Text="Backups:" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                                <TextBlock Text="{Binding InstallBackupSummary}"
+                                           FontFamily="Consolas"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,1,0,6"/>
+
+                                <TextBlock Text="Log File:" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                                <TextBlock Text="{Binding InstallResult.LogFilePath}"
+                                           FontFamily="Consolas"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- Row 4: Bottom Status Bar -->
+        <Border Grid.Row="4"
+                Background="{StaticResource BgPanel}"
+                BorderBrush="{StaticResource BorderDefault}"
+                BorderThickness="0,1,0,0"
+                Padding="12,5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           Foreground="{StaticResource TextSecondary}"
+                           FontSize="12"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding ConfigPathDisplay}"
+                           Foreground="{StaticResource TextMuted}"
+                           FontFamily="Consolas"
+                           FontSize="11"
+                           Margin="12,0,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

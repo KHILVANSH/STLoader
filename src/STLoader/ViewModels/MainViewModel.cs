@@ -1,0 +1,1070 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using STLoader.Models;
+using STLoader.Services;
+
+namespace STLoader.ViewModels;
+
+public sealed class InstallStepViewModel : ObservableObject
+{
+    private StepStatus _status = StepStatus.Pending;
+    private string _detail = string.Empty;
+
+    public int StepIndex { get; init; }
+    public string Name { get; init; } = string.Empty;
+
+    public StepStatus Status
+    {
+        get => _status;
+        set
+        {
+            if (SetProperty(ref _status, value))
+            {
+                OnPropertyChanged(nameof(Marker));
+                OnPropertyChanged(nameof(IsRunning));
+            }
+        }
+    }
+
+    public string Detail
+    {
+        get => _detail;
+        set => SetProperty(ref _detail, value);
+    }
+
+    public bool IsRunning => Status == StepStatus.Running;
+
+    public string Marker => Status switch
+    {
+        StepStatus.Pending => "[ ]",
+        StepStatus.Running => "[>]",
+        StepStatus.Succeeded => "[OK]",
+        StepStatus.Skipped => "[-]",
+        StepStatus.Failed => "[X]",
+        _ => "[ ]"
+    };
+}
+
+public sealed class MainViewModel : ObservableObject, IDisposable
+{
+    private readonly ConfigService _configService;
+    private readonly AppConfig _config;
+    private readonly AppLogger _logger;
+    private readonly CacheService _cache;
+    private readonly ResilientHttpClient _http;
+    private readonly SearchService _search;
+    private readonly ArtifactService _artifacts;
+    private readonly PosterService _posters;
+    private readonly MetadataService _metadata;
+    private readonly HistoryService _history;
+    private readonly BackupService _backups;
+    private readonly SteamInstallerService _installer;
+    private readonly CloudSaveService _cloudSync;
+
+    private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _enrichCts;
+    private CancellationTokenSource? _installCts;
+    private CancellationTokenSource? _confirmMetaCts;
+
+    private string _searchQuery = string.Empty;
+    private string _statusMessage = "Type a game name or Steam AppID to search.";
+    private bool _isNetworkOffline;
+    private bool _isSearching;
+    private int _selectedIndex = -1;
+    private GameItemViewModel? _selectedGame;
+    private GameItemViewModel? _confirmGame;
+    private bool _isInstalling;
+    private int _installProgressPercent;
+    private InstallResult? _installResult;
+    private SortMode _selectedSort = SortMode.Relevance;
+    private ViewTabMode _activeTab = ViewTabMode.Search;
+    private bool _isCloudPanelOpen;
+    private string _cloudStatusMessage = string.Empty;
+    private bool _isCloudBusy;
+    private CloudSyncReport? _lastCloudReport;
+    private bool _isTrailerPlaying;
+    private bool _isTrailerMuted = true;
+    private string? _trailerError;
+
+    public MainViewModel()
+    {
+        _configService = new ConfigService();
+        _config = _configService.LoadOrCreate();
+
+        var logDir = _configService.ResolvePath(_config.LogDir);
+        var cacheDir = _configService.ResolvePath(_config.CacheDir);
+        var downloadDir = _configService.ResolvePath(_config.DownloadDir);
+        var backupDir = _configService.ResolvePath(_config.BackupDir);
+
+        _logger = new AppLogger(logDir);
+        _logger.Info("APP", $"STLoader started. SteamPath={_config.SteamPath}");
+
+        _cache = new CacheService(cacheDir);
+        _http = new ResilientHttpClient(_config, _logger);
+        _search = new SearchService(_config, _cache, _http, _logger);
+        _artifacts = new ArtifactService(_config, _cache, _http, _logger, downloadDir);
+        _posters = new PosterService(_config, _cache, _http);
+        _metadata = new MetadataService(_config, _cache, _http, _logger);
+        _history = new HistoryService(cacheDir);
+        _backups = new BackupService(backupDir, _logger);
+        _installer = new SteamInstallerService(_config, _artifacts, _backups, _logger, cacheDir);
+        _cloudSync = new CloudSaveService(_config, _backups, _logger);
+
+        AddToSteamCommand = new RelayCommand(_ => _ = ExecuteInstallAsync(), _ => CanInstall);
+        UnloadFromSteamCommand = new RelayCommand(_ => _ = ExecuteUnloadAsync(), _ => CanUnload);
+        CloseConfirmCommand = new RelayCommand(_ => CloseConfirmPanel(), _ => !IsInstalling);
+        OpenConfirmCommand = new RelayCommand(p => OpenConfirmFor(p as GameItemViewModel ?? SelectedGame));
+        ClearHistoryCommand = new RelayCommand(_ => ClearHistory());
+        ReshuffleCommand = new RelayCommand(_ => ReshuffleCurrent());
+        ToggleCloudPanelCommand = new RelayCommand(_ => IsCloudPanelOpen = !IsCloudPanelOpen);
+        BackupCloudCommand = new RelayCommand(_ => _ = ExecuteCloudBackupAsync(), _ => !IsCloudBusy && CloudTargetAppId > 0);
+        RestoreCloudCommand = new RelayCommand(_ => _ = ExecuteCloudRestoreAsync(), _ => !IsCloudBusy && CloudTargetAppId > 0);
+
+        RefreshDetectedCloudProviders();
+        InitializeSteps(isUnload: false);
+        LoadInitialCachedView();
+    }
+
+    public ObservableCollection<GameItemViewModel> Results { get; } = [];
+    public ObservableCollection<InstallStepViewModel> InstallSteps { get; } = [];
+    public ObservableCollection<string> DetectedCloudFolders { get; } = [];
+
+    public IReadOnlyList<SortMode> SortModes { get; } = [SortMode.Relevance, SortMode.Top, SortMode.Newest, SortMode.Random];
+
+    public RelayCommand AddToSteamCommand { get; }
+    public RelayCommand UnloadFromSteamCommand { get; }
+    public RelayCommand CloseConfirmCommand { get; }
+    public RelayCommand OpenConfirmCommand { get; }
+    public RelayCommand ClearHistoryCommand { get; }
+    public RelayCommand ReshuffleCommand { get; }
+    public RelayCommand ToggleCloudPanelCommand { get; }
+    public RelayCommand BackupCloudCommand { get; }
+    public RelayCommand RestoreCloudCommand { get; }
+
+    public string SteamPathDisplay => _config.SteamPath;
+    public string SteamToolsLoaderStatus => ConfigService.IsSteamToolsLoaderPresent(_config.SteamPath)
+        ? "SteamTools detected (config\\stplug-in)"
+        : "SteamTools loader not detected (files will still be staged)";
+
+    public string ConfigPathDisplay => _config.ConfigFilePath;
+    public string LogPathDisplay => _logger.CurrentLogFilePath;
+
+    public SortMode SelectedSort
+    {
+        get => _selectedSort;
+        set
+        {
+            if (SetProperty(ref _selectedSort, value))
+            {
+                OnPropertyChanged(nameof(IsRandomSort));
+                _ = ApplySortOrRefreshAsync();
+            }
+        }
+    }
+
+    public bool IsRandomSort => SelectedSort == SortMode.Random;
+
+    public ViewTabMode ActiveTab
+    {
+        get => _activeTab;
+        set
+        {
+            if (SetProperty(ref _activeTab, value))
+            {
+                OnPropertyChanged(nameof(IsSearchTab));
+                OnPropertyChanged(nameof(IsHistoryTab));
+                OnPropertyChanged(nameof(IsLoadedTab));
+                LoadActiveTabView();
+            }
+        }
+    }
+
+    public bool IsSearchTab
+    {
+        get => ActiveTab == ViewTabMode.Search;
+        set { if (value) ActiveTab = ViewTabMode.Search; }
+    }
+
+    public bool IsHistoryTab
+    {
+        get => ActiveTab == ViewTabMode.History;
+        set { if (value) ActiveTab = ViewTabMode.History; }
+    }
+
+    public bool IsLoadedTab
+    {
+        get => ActiveTab == ViewTabMode.Loaded;
+        set { if (value) ActiveTab = ViewTabMode.Loaded; }
+    }
+
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            if (SetProperty(ref _searchQuery, value))
+            {
+                if (ActiveTab != ViewTabMode.Search && !string.IsNullOrWhiteSpace(value))
+                {
+                    _activeTab = ViewTabMode.Search;
+                    OnPropertyChanged(nameof(ActiveTab));
+                    OnPropertyChanged(nameof(IsSearchTab));
+                    OnPropertyChanged(nameof(IsHistoryTab));
+                    OnPropertyChanged(nameof(IsLoadedTab));
+                }
+                ScheduleDebouncedSearch(value);
+            }
+        }
+    }
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        set => SetProperty(ref _statusMessage, value);
+    }
+
+    public bool IsNetworkOffline
+    {
+        get => _isNetworkOffline;
+        set => SetProperty(ref _isNetworkOffline, value);
+    }
+
+    public bool IsSearching
+    {
+        get => _isSearching;
+        set => SetProperty(ref _isSearching, value);
+    }
+
+    public bool HasResults => Results.Count > 0;
+
+    public int SelectedIndex
+    {
+        get => _selectedIndex;
+        set
+        {
+            if (SetProperty(ref _selectedIndex, value))
+            {
+                SelectedGame = value >= 0 && value < Results.Count ? Results[value] : null;
+            }
+        }
+    }
+
+    public GameItemViewModel? SelectedGame
+    {
+        get => _selectedGame;
+        set
+        {
+            if (SetProperty(ref _selectedGame, value))
+            {
+                OnPropertyChanged(nameof(CloudTargetAppId));
+                OnPropertyChanged(nameof(CloudTargetLabel));
+                BackupCloudCommand.RaiseCanExecuteChanged();
+                RestoreCloudCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public GameItemViewModel? ConfirmGame
+    {
+        get => _confirmGame;
+        set
+        {
+            if (SetProperty(ref _confirmGame, value))
+            {
+                OnPropertyChanged(nameof(IsConfirmOpen));
+                OnPropertyChanged(nameof(ConfirmLuaTargetPath));
+                OnPropertyChanged(nameof(ConfirmManifestTargetDir));
+                OnPropertyChanged(nameof(CanInstall));
+                OnPropertyChanged(nameof(CanUnload));
+                OnPropertyChanged(nameof(CloudTargetAppId));
+                OnPropertyChanged(nameof(CloudTargetLabel));
+                AddToSteamCommand.RaiseCanExecuteChanged();
+                UnloadFromSteamCommand.RaiseCanExecuteChanged();
+                BackupCloudCommand.RaiseCanExecuteChanged();
+                RestoreCloudCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsConfirmOpen => ConfirmGame is not null;
+
+    public string ConfirmLuaTargetPath => ConfirmGame is null
+        ? string.Empty
+        : Path.Combine(ConfigService.GetStPluginDir(_config.SteamPath), $"{ConfirmGame.AppId}.lua");
+
+    public string ConfirmManifestTargetDir =>
+        ConfigService.GetDepotCacheDir(_config.SteamPath);
+
+    public bool IsInstalling
+    {
+        get => _isInstalling;
+        set
+        {
+            if (SetProperty(ref _isInstalling, value))
+            {
+                OnPropertyChanged(nameof(CanInstall));
+                OnPropertyChanged(nameof(CanUnload));
+                AddToSteamCommand.RaiseCanExecuteChanged();
+                UnloadFromSteamCommand.RaiseCanExecuteChanged();
+                CloseConfirmCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool CanInstall => ConfirmGame is not null && !IsInstalling;
+    public bool CanUnload => ConfirmGame is not null && ConfirmGame.IsInstalledInSteam && !IsInstalling;
+
+    public int InstallProgressPercent
+    {
+        get => _installProgressPercent;
+        set => SetProperty(ref _installProgressPercent, value);
+    }
+
+    public InstallResult? InstallResult
+    {
+        get => _installResult;
+        set
+        {
+            if (SetProperty(ref _installResult, value))
+            {
+                OnPropertyChanged(nameof(HasInstallResult));
+                OnPropertyChanged(nameof(InstallSucceeded));
+                OnPropertyChanged(nameof(InstallFailed));
+                OnPropertyChanged(nameof(InstallBackupSummary));
+                OnPropertyChanged(nameof(FilesSectionHeader));
+            }
+        }
+    }
+
+    public bool HasInstallResult => InstallResult is not null;
+    public bool InstallSucceeded => InstallResult?.Succeeded == true;
+    public bool InstallFailed => InstallResult is not null && !InstallResult.Succeeded;
+
+    public string FilesSectionHeader => InstallResult?.SourceUsed == "Unload"
+        ? "Files Unloaded:"
+        : "Files Written:";
+
+    public string InstallBackupSummary => InstallResult is null
+        ? string.Empty
+        : InstallResult.BackedUpFiles.Count > 0
+            ? $"{InstallResult.BackupDirectory} ({InstallResult.BackedUpFiles.Count} file(s))"
+            : "None (no existing files overwritten)";
+
+    // Trailer state
+    public bool IsTrailerPlaying
+    {
+        get => _isTrailerPlaying;
+        set => SetProperty(ref _isTrailerPlaying, value);
+    }
+
+    public bool IsTrailerMuted
+    {
+        get => _isTrailerMuted;
+        set => SetProperty(ref _isTrailerMuted, value);
+    }
+
+    public string? TrailerError
+    {
+        get => _trailerError;
+        set => SetProperty(ref _trailerError, value);
+    }
+
+    // Optional Cloud Sync panel properties
+    public bool IsCloudPanelOpen
+    {
+        get => _isCloudPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isCloudPanelOpen, value))
+            {
+                if (value) RefreshDetectedCloudProviders();
+            }
+        }
+    }
+
+    public string CloudSyncFolder
+    {
+        get => _config.CloudBackup.SyncFolder;
+        set
+        {
+            if (_config.CloudBackup.SyncFolder != value)
+            {
+                _config.CloudBackup.SyncFolder = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(EffectiveCloudRootDisplay));
+            }
+        }
+    }
+
+    public string CloudRcloneRemote
+    {
+        get => _config.CloudBackup.RcloneRemote;
+        set
+        {
+            if (_config.CloudBackup.RcloneRemote != value)
+            {
+                _config.CloudBackup.RcloneRemote = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool CloudIncludeSaves
+    {
+        get => _config.CloudBackup.IncludeSaves;
+        set
+        {
+            if (_config.CloudBackup.IncludeSaves != value)
+            {
+                _config.CloudBackup.IncludeSaves = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool CloudIncludeAchievements
+    {
+        get => _config.CloudBackup.IncludeAchievements;
+        set
+        {
+            if (_config.CloudBackup.IncludeAchievements != value)
+            {
+                _config.CloudBackup.IncludeAchievements = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool CloudIncludeLuaScript
+    {
+        get => _config.CloudBackup.IncludeLuaScript;
+        set
+        {
+            if (_config.CloudBackup.IncludeLuaScript != value)
+            {
+                _config.CloudBackup.IncludeLuaScript = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public string EffectiveCloudRootDisplay =>
+        _cloudSync.ResolveEffectiveBackupRoot() ?? "Not configured (choose OneDrive / Google Drive / folder or rclone)";
+
+    public int CloudTargetAppId => ConfirmGame?.AppId ?? SelectedGame?.AppId ?? 0;
+    public string CloudTargetLabel => ConfirmGame is not null
+        ? $"{ConfirmGame.Title} (AppID {ConfirmGame.AppId})"
+        : SelectedGame is not null
+            ? $"{SelectedGame.Title} (AppID {SelectedGame.AppId})"
+            : "Select any game in the grid first";
+
+    public bool IsCloudBusy
+    {
+        get => _isCloudBusy;
+        set
+        {
+            if (SetProperty(ref _isCloudBusy, value))
+            {
+                BackupCloudCommand.RaiseCanExecuteChanged();
+                RestoreCloudCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string CloudStatusMessage
+    {
+        get => _cloudStatusMessage;
+        set => SetProperty(ref _cloudStatusMessage, value);
+    }
+
+    public CloudSyncReport? LastCloudReport
+    {
+        get => _lastCloudReport;
+        set => SetProperty(ref _lastCloudReport, value);
+    }
+
+    public void SetSteamPath(string newPath)
+    {
+        if (string.IsNullOrWhiteSpace(newPath) || !Directory.Exists(newPath))
+            return;
+
+        _config.SteamPath = ConfigService.NormalizePath(newPath);
+        _configService.Save(_config);
+        _logger.Info("CONFIG", $"SteamPath updated to {_config.SteamPath}");
+
+        OnPropertyChanged(nameof(SteamPathDisplay));
+        OnPropertyChanged(nameof(SteamToolsLoaderStatus));
+        OnPropertyChanged(nameof(ConfirmLuaTargetPath));
+        OnPropertyChanged(nameof(ConfirmManifestTargetDir));
+
+        foreach (var item in Results)
+            item.IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, item.AppId);
+    }
+
+    public void SelectDetectedCloudFolder(string folder)
+    {
+        CloudSyncFolder = folder;
+        CloudStatusMessage = $"Cloud folder set to {folder}";
+    }
+
+    public void OpenConfirmFor(GameItemViewModel? item)
+    {
+        if (item is null || IsInstalling) return;
+
+        IsTrailerPlaying = false;
+        TrailerError = null;
+        ConfirmGame = item;
+        InstallResult = null;
+        InstallProgressPercent = 0;
+        InitializeSteps(isUnload: false);
+
+        _history.Record(item.Model, item.IsInstalledInSteam ? "Viewed (Loaded)" : "Viewed");
+
+        if (!item.HasLua.HasValue || !item.HasManifest.HasValue)
+        {
+            _ = ProbeSingleAsync(item, CancellationToken.None);
+        }
+
+        _ = LoadConfirmMetadataAsync(item);
+    }
+
+    public void CloseConfirmPanel()
+    {
+        if (IsInstalling) return;
+        IsTrailerPlaying = false;
+        TrailerError = null;
+        _confirmMetaCts?.Cancel();
+        ConfirmGame = null;
+        InstallResult = null;
+        InstallProgressPercent = 0;
+        InitializeSteps(isUnload: false);
+    }
+
+    private void RefreshDetectedCloudProviders()
+    {
+        DetectedCloudFolders.Clear();
+        foreach (var (provider, path) in CloudSaveService.DetectLocalCloudFolders())
+        {
+            DetectedCloudFolders.Add(path);
+        }
+        OnPropertyChanged(nameof(EffectiveCloudRootDisplay));
+    }
+
+    private void InitializeSteps(bool isUnload)
+    {
+        InstallSteps.Clear();
+        string[] names = isUnload
+            ? [
+                "Locate SteamTools files",
+                "Back up before unloading",
+                "Unload from Steam directories"
+              ]
+            : [
+                "Resolve Steam directories",
+                "Download .lua and .manifest files",
+                "Validate downloaded payloads",
+                "Back up existing Steam files",
+                "Write files & register in Steam"
+              ];
+
+        for (var i = 0; i < names.Length; i++)
+        {
+            InstallSteps.Add(new InstallStepViewModel
+            {
+                StepIndex = i,
+                Name = names[i],
+                Status = StepStatus.Pending
+            });
+        }
+    }
+
+    private void LoadInitialCachedView()
+    {
+        var cached = _search.SearchLocalFirst(string.Empty, SelectedSort);
+        ApplyResults(cached);
+        StatusMessage = cached.Count > 0
+            ? $"Showing {cached.Count} cached games. Type to search."
+            : "Type a game name or Steam AppID to search.";
+    }
+
+    private void LoadActiveTabView()
+    {
+        switch (ActiveTab)
+        {
+            case ViewTabMode.History:
+            {
+                var entries = _history.GetHistory();
+                var models = entries.Select(e =>
+                {
+                    var cat = _cache.TryFindInCatalog(e.AppId);
+                    return new GameResult
+                    {
+                        AppId = e.AppId,
+                        Title = e.Title,
+                        NormalizedTitle = TitleNormalizer.NormalizeTitle(e.Title),
+                        PosterUrl = _config.SourceUrls.PosterPrimary.Replace("{appId}", e.AppId.ToString()),
+                        FallbackPosterUrl = _config.SourceUrls.PosterFallback.Replace("{appId}", e.AppId.ToString()),
+                        HasLua = e.HasLua ?? cat?.HasLua,
+                        HasManifest = e.HasManifest ?? cat?.HasManifest,
+                        IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, e.AppId),
+                        Sources = ["History", e.LastAction],
+                        CachedAtUtc = e.VisitedAtUtc
+                    };
+                }).ToList();
+
+                ApplyResults(models, historyActions: entries.ToDictionary(x => x.AppId, x => x.LastAction));
+                StatusMessage = models.Count > 0
+                    ? $"History: {models.Count} recently visited game(s)"
+                    : "No recently visited games in history yet.";
+                break;
+            }
+            case ViewTabMode.Loaded:
+            {
+                var loaded = _search.GetLoadedSteamApps();
+                ApplyResults(loaded);
+                StatusMessage = loaded.Count > 0
+                    ? $"Loaded in SteamTools: {loaded.Count} game(s)"
+                    : "No .lua scripts currently loaded in config\\stplug-in.";
+                break;
+            }
+            default:
+                ScheduleDebouncedSearch(SearchQuery);
+                break;
+        }
+    }
+
+    private void ClearHistory()
+    {
+        _history.Clear();
+        if (ActiveTab == ViewTabMode.History)
+            LoadActiveTabView();
+        StatusMessage = "Cleared recent game history.";
+    }
+
+    private void ReshuffleCurrent()
+    {
+        if (Results.Count <= 1) return;
+        var sorted = _search.SortResults(Results.Select(r => r.Model), SortMode.Random);
+        ApplyResults(sorted);
+        StatusMessage = $"Shuffled {sorted.Count} results.";
+    }
+
+    private async Task ApplySortOrRefreshAsync()
+    {
+        if (ActiveTab == ViewTabMode.History || ActiveTab == ViewTabMode.Loaded)
+        {
+            var sortedLocal = _search.SortResults(Results.Select(r => r.Model), SelectedSort);
+            ApplyResults(sortedLocal);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
+        {
+            IsSearching = true;
+            try
+            {
+                var outcome = await Task.Run(() => _search.BrowseBySortAsync(SelectedSort));
+                ApplyResults(outcome.Results);
+                IsNetworkOffline = outcome.NetworkOffline;
+                StatusMessage = outcome.StatusMessage;
+            }
+            finally
+            {
+                IsSearching = false;
+            }
+            return;
+        }
+
+        if (SelectedSort is SortMode.Top or SortMode.Newest)
+        {
+            await EnrichSortMetadataForCurrentAsync();
+        }
+
+        var sorted = _search.SortResults(Results.Select(r => r.Model), SelectedSort);
+        ApplyResults(sorted);
+    }
+
+    private async Task EnrichSortMetadataForCurrentAsync()
+    {
+        var topItems = Results.Take(16).ToList();
+        var tasks = topItems.Select(async item =>
+        {
+            var meta = await _metadata.GetMetadataAsync(item.AppId);
+            if (meta is null) return;
+            item.Model.ReleaseDateUtc = meta.ReleaseDateUtc;
+            item.Model.ReleaseDateText = meta.ReleaseDateText;
+            item.Model.RecommendationsCount = meta.RecommendationsCount;
+            item.Model.MetacriticScore = meta.MetacriticScore;
+            item.Model.TrailerUrl = meta.TrailerUrl;
+            item.Model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
+            item.Model.TrailerTitle = meta.TrailerTitle;
+        });
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadConfirmMetadataAsync(GameItemViewModel item)
+    {
+        _confirmMetaCts?.Cancel();
+        _confirmMetaCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _confirmMetaCts = cts;
+
+        try
+        {
+            var meta = await Task.Run(() => _metadata.GetMetadataAsync(item.AppId, cts.Token), cts.Token);
+            if (meta is null || cts.IsCancellationRequested) return;
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                item.ReleaseDateText = meta.ReleaseDateText;
+                item.RecommendationsCount = meta.RecommendationsCount;
+                item.MetacriticScore = meta.MetacriticScore;
+                item.TrailerUrl = meta.TrailerUrl;
+                item.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
+                item.TrailerTitle = meta.TrailerTitle;
+
+                item.Model.ReleaseDateUtc = meta.ReleaseDateUtc;
+                item.Model.ReleaseDateText = meta.ReleaseDateText;
+                item.Model.RecommendationsCount = meta.RecommendationsCount;
+                item.Model.MetacriticScore = meta.MetacriticScore;
+                item.Model.TrailerUrl = meta.TrailerUrl;
+                item.Model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
+                item.Model.TrailerTitle = meta.TrailerTitle;
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore.
+        }
+    }
+
+    private void ScheduleDebouncedSearch(string rawQuery)
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+
+        var local = _search.SearchLocalFirst(rawQuery, SelectedSort);
+        if (local.Count > 0 || string.IsNullOrWhiteSpace(rawQuery))
+        {
+            ApplyResults(local);
+        }
+
+        _ = RunDebouncedSearchAsync(rawQuery, cts.Token);
+    }
+
+    private async Task RunDebouncedSearchAsync(string rawQuery, CancellationToken ct)
+    {
+        var cleaned = TitleNormalizer.CleanSearchQuery(rawQuery);
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            IsSearching = false;
+            IsNetworkOffline = false;
+            if (SelectedSort == SortMode.Relevance)
+                LoadInitialCachedView();
+            else
+                await ApplySortOrRefreshAsync();
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(Math.Clamp(_config.SearchDebounceMs, 80, 1000), ct);
+            IsSearching = true;
+            StatusMessage = $"Searching '{cleaned}'...";
+
+            var outcome = await Task.Run(() => _search.SearchAsync(rawQuery, SelectedSort, ct), ct);
+            if (ct.IsCancellationRequested) return;
+
+            ApplyResults(outcome.Results);
+            IsNetworkOffline = outcome.NetworkOffline;
+            StatusMessage = outcome.StatusMessage;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer keystroke.
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("SEARCH", $"Search UI error: {ex.Message}");
+            StatusMessage = $"Search error: {ex.Message}";
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                IsSearching = false;
+        }
+    }
+
+    private void ApplyResults(List<GameResult> models, Dictionary<int, string>? historyActions = null)
+    {
+        _enrichCts?.Cancel();
+        _enrichCts?.Dispose();
+        var enrichCts = new CancellationTokenSource();
+        _enrichCts = enrichCts;
+
+        Results.Clear();
+        foreach (var m in models)
+        {
+            var vm = new GameItemViewModel(m);
+            if (historyActions is not null && historyActions.TryGetValue(m.AppId, out var act))
+                vm.HistoryActionLabel = act;
+            Results.Add(vm);
+        }
+
+        OnPropertyChanged(nameof(HasResults));
+        SelectedIndex = Results.Count > 0 ? 0 : -1;
+
+        _ = EnrichVisibleItemsAsync([.. Results], enrichCts.Token);
+    }
+
+    private async Task EnrichVisibleItemsAsync(List<GameItemViewModel> items, CancellationToken ct)
+    {
+        var posterTasks = items.Select(async item =>
+        {
+            if (ct.IsCancellationRequested) return;
+            var bmp = await _posters.GetPosterAsync(item.AppId, ct);
+            if (ct.IsCancellationRequested) return;
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                item.Poster = bmp;
+                item.PosterAttempted = true;
+            });
+        });
+
+        var probeTasks = items.Take(18).Select(item => ProbeSingleAsync(item, ct));
+
+        try
+        {
+            await Task.WhenAll(posterTasks.Concat(probeTasks));
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled on next search.
+        }
+    }
+
+    private async Task ProbeSingleAsync(GameItemViewModel item, CancellationToken ct)
+    {
+        try
+        {
+            var probe = await _artifacts.ProbeAvailabilityAsync(item.AppId, ct);
+            if (ct.IsCancellationRequested) return;
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                item.HasLua = probe.HasLua;
+                item.HasManifest = probe.HasManifest;
+                item.ArtifactSourceHint = probe.SourceHint;
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore.
+        }
+    }
+
+    private async Task ExecuteInstallAsync()
+    {
+        if (ConfirmGame is null || IsInstalling) return;
+
+        var target = ConfirmGame;
+        IsInstalling = true;
+        InstallResult = null;
+        InstallProgressPercent = 5;
+        InitializeSteps(isUnload: false);
+
+        _installCts?.Cancel();
+        _installCts?.Dispose();
+        _installCts = new CancellationTokenSource();
+        var ct = _installCts.Token;
+
+        var progress = new Progress<InstallStepProgress>(update =>
+        {
+            if (update.StepIndex >= 0 && update.StepIndex < InstallSteps.Count)
+            {
+                var step = InstallSteps[update.StepIndex];
+                step.Status = update.Status;
+                step.Detail = update.Detail;
+
+                var completed = InstallSteps.Count(s => s.Status is StepStatus.Succeeded or StepStatus.Skipped);
+                var runningBonus = InstallSteps.Any(s => s.Status == StepStatus.Running) ? 10 : 0;
+                InstallProgressPercent = Math.Clamp(completed * 20 + runningBonus, 5, 100);
+            }
+        });
+
+        try
+        {
+            var result = await Task.Run(() => _installer.InstallAsync(target.Model, progress, ct), ct);
+            InstallResult = result;
+            InstallProgressPercent = result.Succeeded ? 100 : InstallProgressPercent;
+
+            if (result.Succeeded)
+            {
+                target.IsInstalledInSteam = true;
+                target.HasLua = true;
+                if (result.WrittenFiles.Any(f => f.EndsWith(".manifest", StringComparison.OrdinalIgnoreCase)))
+                    target.HasManifest = true;
+
+                _history.Record(target.Model, "Loaded");
+                StatusMessage = result.Summary;
+                UnloadFromSteamCommand.RaiseCanExecuteChanged();
+            }
+            else
+            {
+                StatusMessage = $"Failed to add {target.Title} ({target.AppId}): {result.ErrorMessage}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("INSTALL", $"Unhandled install failure: {ex.Message}");
+            InstallResult = new InstallResult
+            {
+                Succeeded = false,
+                AppId = target.AppId,
+                Title = target.Title,
+                Summary = "Installation failed.",
+                ErrorMessage = ex.Message,
+                LogFilePath = _logger.CurrentLogFilePath
+            };
+        }
+        finally
+        {
+            IsInstalling = false;
+        }
+    }
+
+    private async Task ExecuteUnloadAsync()
+    {
+        if (ConfirmGame is null || IsInstalling) return;
+
+        var target = ConfirmGame;
+        IsInstalling = true;
+        InstallResult = null;
+        InstallProgressPercent = 10;
+        InitializeSteps(isUnload: true);
+
+        _installCts?.Cancel();
+        _installCts?.Dispose();
+        _installCts = new CancellationTokenSource();
+        var ct = _installCts.Token;
+
+        var progress = new Progress<InstallStepProgress>(update =>
+        {
+            if (update.StepIndex >= 0 && update.StepIndex < InstallSteps.Count)
+            {
+                var step = InstallSteps[update.StepIndex];
+                step.Status = update.Status;
+                step.Detail = update.Detail;
+
+                var completed = InstallSteps.Count(s => s.Status is StepStatus.Succeeded or StepStatus.Skipped);
+                InstallProgressPercent = Math.Clamp(completed * 33 + 10, 10, 100);
+            }
+        });
+
+        try
+        {
+            var result = await Task.Run(() => _installer.UnloadAsync(target.Model, progress, ct), ct);
+            InstallResult = result;
+            InstallProgressPercent = result.Succeeded ? 100 : InstallProgressPercent;
+
+            if (result.Succeeded)
+            {
+                target.IsInstalledInSteam = false;
+                _history.Record(target.Model, "Unloaded");
+                StatusMessage = result.Summary;
+
+                if (ActiveTab == ViewTabMode.Loaded)
+                    LoadActiveTabView();
+            }
+            else
+            {
+                StatusMessage = $"Unload failed for {target.Title} ({target.AppId}): {result.ErrorMessage}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("UNLOAD", $"Unhandled unload failure: {ex.Message}");
+            InstallResult = new InstallResult
+            {
+                Succeeded = false,
+                AppId = target.AppId,
+                Title = target.Title,
+                Summary = "Unload failed.",
+                ErrorMessage = ex.Message,
+                LogFilePath = _logger.CurrentLogFilePath
+            };
+        }
+        finally
+        {
+            IsInstalling = false;
+        }
+    }
+
+    private async Task ExecuteCloudBackupAsync()
+    {
+        var appId = CloudTargetAppId;
+        if (appId <= 0 || IsCloudBusy) return;
+
+        var title = ConfirmGame?.Title ?? SelectedGame?.Title;
+        IsCloudBusy = true;
+        CloudStatusMessage = $"Backing up saves and achievements for AppID {appId}...";
+        try
+        {
+            var report = await _cloudSync.BackupAppAsync(appId, title);
+            LastCloudReport = report;
+            CloudStatusMessage = report.Succeeded
+                ? $"{report.Summary} ({report.ArchivePath})"
+                : $"{report.Summary} {report.ErrorMessage}";
+            StatusMessage = CloudStatusMessage;
+        }
+        finally
+        {
+            IsCloudBusy = false;
+        }
+    }
+
+    private async Task ExecuteCloudRestoreAsync()
+    {
+        var appId = CloudTargetAppId;
+        if (appId <= 0 || IsCloudBusy) return;
+
+        IsCloudBusy = true;
+        CloudStatusMessage = $"Restoring saves and achievements for AppID {appId}...";
+        try
+        {
+            var report = await _cloudSync.RestoreAppAsync(appId);
+            LastCloudReport = report;
+            CloudStatusMessage = report.Succeeded
+                ? report.Summary
+                : $"{report.Summary} {report.ErrorMessage}";
+            StatusMessage = CloudStatusMessage;
+        }
+        finally
+        {
+            IsCloudBusy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _searchCts?.Cancel();
+        _enrichCts?.Cancel();
+        _installCts?.Cancel();
+        _confirmMetaCts?.Cancel();
+        _searchCts?.Dispose();
+        _enrichCts?.Dispose();
+        _installCts?.Dispose();
+        _confirmMetaCts?.Dispose();
+        _http.Dispose();
+    }
+}

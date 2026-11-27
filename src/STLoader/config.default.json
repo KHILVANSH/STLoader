@@ -1,0 +1,42 @@
+{
+  "SteamPath": "",
+  "DownloadDir": "downloads",
+  "CacheDir": "cache",
+  "BackupDir": "backups",
+  "LogDir": "logs",
+  "ConnectTimeoutSeconds": 5,
+  "RequestTimeoutSeconds": 12,
+  "MaxRetries": 2,
+  "RetryBaseDelayMs": 350,
+  "SearchDebounceMs": 260,
+  "SearchCacheTtlMinutes": 1440,
+  "ArtifactProbeCacheTtlMinutes": 360,
+  "MetadataCacheTtlMinutes": 1440,
+  "UserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  "SourceUrls": {
+    "SteamStoreSearch": "https://store.steampowered.com/api/storesearch/?term={query}&l=english&cc=US",
+    "SteamAppDetails": "https://store.steampowered.com/api/appdetails?appids={appId}",
+    "SteamFeaturedCategories": "https://store.steampowered.com/api/featuredcategories/?cc=US&l=english",
+    "SteamToolsSiteSearch": "https://steamtools.site/search?query={query}",
+    "SteamToolsSiteDownload": "https://steamtools.site/download",
+    "SteamDbSearch": "https://steamdb.info/search/?a=app&q={query}",
+    "SteamDbApp": "https://steamdb.info/app/{appId}/",
+    "PosterPrimary": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appId}/library_600x900.jpg",
+    "PosterFallback": "https://cdn.akamai.steamstatic.com/steam/apps/{appId}/library_600x900.jpg",
+    "ManifestHubRawBase": "https://raw.githubusercontent.com/steamtoolsapp/ManifestHub/{appId}/",
+    "ManifestHubTreeApi": "https://api.github.com/repos/steamtoolsapp/ManifestHub/git/trees/{appId}",
+    "ArtifactZips": [
+      "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip",
+      "https://raw.githubusercontent.com/sushi-dev55-alt/sushitools-games-repo-alt/refs/heads/main/{appId}.zip",
+      "https://raw.githubusercontent.com/SteamAutoCracks/ManifestHub/{appId}/{appId}.lua"
+    ]
+  },
+  "CloudBackup": {
+    "Provider": "Auto",
+    "SyncFolder": "",
+    "RcloneRemote": "",
+    "IncludeSaves": true,
+    "IncludeAchievements": true,
+    "IncludeLuaScript": true
+  }
+}

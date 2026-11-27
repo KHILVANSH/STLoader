@@ -1,0 +1,584 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using STLoader.Models;
+
+namespace STLoader.Services;
+
+/// <summary>
+/// Executes the 5-step Add-to-Steam workflow:
+/// 1. Resolve Steam paths and sources
+/// 2. Download artifacts
+/// 3. Validate payloads
+/// 4. Back up existing Steam files
+/// 5. Write .lua / .manifest to SteamTools/Steam directories & register app in library
+/// </summary>
+public sealed class SteamInstallerService
+{
+    private readonly AppConfig _config;
+    private readonly ArtifactService _artifacts;
+    private readonly BackupService _backups;
+    private readonly AppLogger _logger;
+    private readonly string _cacheRoot;
+
+    public SteamInstallerService(
+        AppConfig config,
+        ArtifactService artifacts,
+        BackupService backups,
+        AppLogger logger,
+        string cacheRoot)
+    {
+        _config = config;
+        _artifacts = artifacts;
+        _backups = backups;
+        _logger = logger;
+        _cacheRoot = cacheRoot;
+    }
+
+    public async Task<InstallResult> InstallAsync(
+        GameResult game,
+        IProgress<InstallStepProgress> stepProgress,
+        CancellationToken ct = default)
+    {
+        var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
+        var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
+        var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
+        var writtenFiles = new List<string>();
+        var backedUpFiles = new List<string>();
+        string? backupSessionDir = null;
+
+        try
+        {
+            // Step 1: Resolve Steam environment
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 0,
+                Name = "Resolve Steam directories",
+                Status = StepStatus.Running,
+                Detail = steamRoot
+            });
+
+            if (string.IsNullOrWhiteSpace(steamRoot))
+                throw new InvalidOperationException("Steam path is not configured.");
+
+            Directory.CreateDirectory(stPluginDir);
+            Directory.CreateDirectory(depotCacheDir);
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 0,
+                Name = "Resolve Steam directories",
+                Status = StepStatus.Succeeded,
+                Detail = $"{stPluginDir} | {depotCacheDir}"
+            });
+
+            // Step 2: Download matching .lua and .manifest files
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 1,
+                Name = "Download .lua and .manifest files",
+                Status = StepStatus.Running,
+                Detail = $"Fetching artifacts for AppID {game.AppId}..."
+            });
+
+            var detailProgress = new Progress<string>(msg =>
+            {
+                stepProgress.Report(new InstallStepProgress
+                {
+                    StepIndex = 1,
+                    Name = "Download .lua and .manifest files",
+                    Status = StepStatus.Running,
+                    Detail = msg
+                });
+            });
+
+            var (bundle, downloadErr) = await _artifacts.DownloadBundleAsync(game.AppId, detailProgress, ct)
+                .ConfigureAwait(false);
+
+            if (bundle is null || bundle.Files.Count == 0)
+            {
+                stepProgress.Report(new InstallStepProgress
+                {
+                    StepIndex = 1,
+                    Name = "Download .lua and .manifest files",
+                    Status = StepStatus.Failed,
+                    Detail = downloadErr ?? "No artifacts available."
+                });
+
+                return FailResult(game, downloadErr ?? $"Could not download artifacts for AppID {game.AppId}.", steamRoot);
+            }
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 1,
+                Name = "Download .lua and .manifest files",
+                Status = StepStatus.Succeeded,
+                Detail = $"{bundle.Files.Count} file(s) from {bundle.SourceSummary}"
+            });
+
+            // Step 3: Validate every artifact before touching Steam directories
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 2,
+                Name = "Validate downloaded payloads",
+                Status = StepStatus.Running,
+                Detail = "Checking size, extensions, and headers..."
+            });
+
+            foreach (var file in bundle.Files)
+            {
+                var check = ArtifactValidator.Validate(file.FileName, file.Content);
+                if (!check.IsValid)
+                {
+                    stepProgress.Report(new InstallStepProgress
+                    {
+                        StepIndex = 2,
+                        Name = "Validate downloaded payloads",
+                        Status = StepStatus.Failed,
+                        Detail = check.Reason
+                    });
+                    return FailResult(game, $"Validation failed: {check.Reason}", steamRoot);
+                }
+            }
+
+            if (!bundle.Files.Any(f => f.Kind == ArtifactKind.Lua))
+            {
+                var msg = $"Bundle for AppID {game.AppId} is missing a valid .lua file.";
+                stepProgress.Report(new InstallStepProgress
+                {
+                    StepIndex = 2,
+                    Name = "Validate downloaded payloads",
+                    Status = StepStatus.Failed,
+                    Detail = msg
+                });
+                return FailResult(game, msg, steamRoot);
+            }
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 2,
+                Name = "Validate downloaded payloads",
+                Status = StepStatus.Succeeded,
+                Detail = $"Validated {bundle.Files.Count} file(s)"
+            });
+
+            // Step 4: Back up any existing files that will be overwritten
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 3,
+                Name = "Back up existing Steam files",
+                Status = StepStatus.Running,
+                Detail = "Checking for existing files..."
+            });
+
+            var candidateSessionDir = _backups.CreateSessionDirectoryPath();
+            var targets = MapTargets(bundle.Files, game.AppId, steamRoot, stPluginDir, depotCacheDir);
+
+            foreach (var (file, targetPath, backupSubFolder) in targets)
+            {
+                var backedUp = _backups.BackupIfExists(targetPath, candidateSessionDir, backupSubFolder);
+                if (backedUp is not null)
+                {
+                    backupSessionDir = candidateSessionDir;
+                    backedUpFiles.Add(backedUp);
+                }
+            }
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 3,
+                Name = "Back up existing Steam files",
+                Status = backedUpFiles.Count > 0 ? StepStatus.Succeeded : StepStatus.Skipped,
+                Detail = backedUpFiles.Count > 0
+                    ? $"Backed up {backedUpFiles.Count} file(s) to {backupSessionDir}"
+                    : "No existing files overwritten"
+            });
+
+            // Step 5: Write files & register app in Steam library
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 4,
+                Name = "Write files & register in Steam",
+                Status = StepStatus.Running,
+                Detail = "Writing Lua and manifests to Steam directories..."
+            });
+
+            foreach (var (file, targetPath, _) in targets)
+            {
+                ct.ThrowIfCancellationRequested();
+                var parent = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(parent))
+                    Directory.CreateDirectory(parent);
+
+                var bytesToWrite = file.Kind == ArtifactKind.Lua
+                    ? EnsureAppIdRegisteredInLua(file.Content, game.AppId)
+                    : file.Content;
+
+                File.WriteAllBytes(targetPath, bytesToWrite);
+                _logger.FileWrite(targetPath, bytesToWrite.Length,
+                    backedUpFiles.FirstOrDefault(b => Path.GetFileName(b).Equals(Path.GetFileName(targetPath), StringComparison.OrdinalIgnoreCase)));
+                writtenFiles.Add(targetPath);
+            }
+
+            RecordInstalledIndex(game, bundle.SourceSummary, writtenFiles);
+
+            var steamRunning = IsSteamProcessRunning();
+            var loaderPresent = ConfigService.IsSteamToolsLoaderPresent(steamRoot);
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 4,
+                Name = "Write files & register in Steam",
+                Status = StepStatus.Succeeded,
+                Detail = $"Registered AppID {game.AppId} ({writtenFiles.Count} files written)"
+            });
+
+            var summary = steamRunning
+                ? $"Installed {game.Title} ({game.AppId}). Restart Steam for SteamTools to reload stplug-in."
+                : $"Installed {game.Title} ({game.AppId}). Launch Steam to see it in your library.";
+
+            _logger.Info("INSTALL", $"SUCCESS AppID={game.AppId} files={writtenFiles.Count} backups={backedUpFiles.Count}");
+
+            return new InstallResult
+            {
+                Succeeded = true,
+                AppId = game.AppId,
+                Title = game.Title,
+                Summary = summary,
+                SourceUsed = bundle.SourceSummary,
+                BackupDirectory = backupSessionDir,
+                WrittenFiles = writtenFiles,
+                BackedUpFiles = backedUpFiles,
+                CachedFiles = bundle.Files.Select(f => f.CachedDownloadPath).Where(p => !string.IsNullOrEmpty(p)).ToList(),
+                LogFilePath = _logger.CurrentLogFilePath,
+                SteamRunning = steamRunning,
+                SteamToolsLoaderDetected = loaderPresent
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.Warn("INSTALL", $"Cancelled AppID={game.AppId}");
+            return FailResult(game, "Installation cancelled.", steamRoot);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            var msg = $"Permission denied writing to Steam directory ({ex.Message}). Run as Administrator or check folder permissions.";
+            _logger.Error("INSTALL", msg);
+            return FailResult(game, msg, steamRoot);
+        }
+        catch (IOException ex)
+        {
+            var msg = $"File I/O error ({ex.Message}). If Steam is locking a file, close Steam and retry.";
+            _logger.Error("INSTALL", msg);
+            return FailResult(game, msg, steamRoot);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("INSTALL", $"Failed AppID={game.AppId}: {ex.Message}");
+            return FailResult(game, ex.Message, steamRoot);
+        }
+    }
+
+    /// <summary>
+    /// Unloads an app from SteamTools by backing up and removing its .lua from config/stplug-in
+    /// and any unshared .manifest files referenced by setManifestid(...) from depotcache.
+    /// </summary>
+    public async Task<InstallResult> UnloadAsync(
+        GameResult game,
+        IProgress<InstallStepProgress> stepProgress,
+        CancellationToken ct = default)
+    {
+        var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
+        var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
+        var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
+        var luaPath = Path.Combine(stPluginDir, $"{game.AppId}.lua");
+        var backedUpFiles = new List<string>();
+        var removedFiles = new List<string>();
+        string? backupSessionDir = null;
+
+        try
+        {
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 0,
+                Name = "Locate SteamTools files",
+                Status = StepStatus.Running,
+                Detail = luaPath
+            });
+
+            if (!File.Exists(luaPath))
+            {
+                stepProgress.Report(new InstallStepProgress
+                {
+                    StepIndex = 0,
+                    Name = "Locate SteamTools files",
+                    Status = StepStatus.Failed,
+                    Detail = $"Not found: {luaPath}"
+                });
+                return FailResult(game, $"AppID {game.AppId} is not currently loaded in stplug-in.", steamRoot);
+            }
+
+            var luaText = await File.ReadAllTextAsync(luaPath, ct).ConfigureAwait(false);
+            var candidateManifests = ParseManifestFilenames(luaText);
+
+            // Preserve manifests still referenced by any other loaded .lua file (e.g. shared redistributables).
+            var sharedManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(stPluginDir))
+            {
+                foreach (var otherLua in Directory.GetFiles(stPluginDir, "*.lua"))
+                {
+                    if (Path.GetFullPath(otherLua).Equals(Path.GetFullPath(luaPath), StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var otherText = File.ReadAllText(otherLua);
+                    foreach (var m in ParseManifestFilenames(otherText))
+                        sharedManifests.Add(m);
+                }
+            }
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 0,
+                Name = "Locate SteamTools files",
+                Status = StepStatus.Succeeded,
+                Detail = $"Found {Path.GetFileName(luaPath)} ({candidateManifests.Count} manifest ref(s))"
+            });
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 1,
+                Name = "Back up before unloading",
+                Status = StepStatus.Running,
+                Detail = "Archiving existing files to backups/..."
+            });
+
+            var sessionDir = _backups.CreateSessionDirectoryPath();
+            var luaBackup = _backups.BackupIfExists(luaPath, sessionDir, "stplug-in");
+            if (luaBackup is not null)
+            {
+                backupSessionDir = sessionDir;
+                backedUpFiles.Add(luaBackup);
+            }
+
+            var manifestsToDelete = new List<string>();
+            foreach (var mf in candidateManifests)
+            {
+                if (sharedManifests.Contains(mf)) continue;
+                var mfPath = Path.Combine(depotCacheDir, mf);
+                if (!File.Exists(mfPath)) continue;
+
+                var mfBackup = _backups.BackupIfExists(mfPath, sessionDir, "depotcache");
+                if (mfBackup is not null)
+                {
+                    backupSessionDir = sessionDir;
+                    backedUpFiles.Add(mfBackup);
+                }
+                manifestsToDelete.Add(mfPath);
+            }
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 1,
+                Name = "Back up before unloading",
+                Status = StepStatus.Succeeded,
+                Detail = $"Backed up {backedUpFiles.Count} file(s)"
+            });
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 2,
+                Name = "Unload from Steam directories",
+                Status = StepStatus.Running,
+                Detail = "Removing .lua and unshared manifests..."
+            });
+
+            File.Delete(luaPath);
+            removedFiles.Add(luaPath);
+            _logger.Info("UNLOAD", $"Removed {luaPath}");
+
+            foreach (var mfPath in manifestsToDelete)
+            {
+                ct.ThrowIfCancellationRequested();
+                File.Delete(mfPath);
+                removedFiles.Add(mfPath);
+                _logger.Info("UNLOAD", $"Removed unshared manifest {mfPath}");
+            }
+
+            RemoveFromInstalledIndex(game.AppId);
+
+            stepProgress.Report(new InstallStepProgress
+            {
+                StepIndex = 2,
+                Name = "Unload from Steam directories",
+                Status = StepStatus.Succeeded,
+                Detail = $"Unloaded {removedFiles.Count} file(s)"
+            });
+
+            var steamRunning = IsSteamProcessRunning();
+            return new InstallResult
+            {
+                Succeeded = true,
+                AppId = game.AppId,
+                Title = game.Title,
+                Summary = steamRunning
+                    ? $"Unloaded {game.Title} ({game.AppId}). Restart Steam to refresh your library."
+                    : $"Unloaded {game.Title} ({game.AppId}).",
+                SourceUsed = "Unload",
+                BackupDirectory = backupSessionDir,
+                WrittenFiles = removedFiles,
+                BackedUpFiles = backedUpFiles,
+                LogFilePath = _logger.CurrentLogFilePath,
+                SteamRunning = steamRunning,
+                SteamToolsLoaderDetected = ConfigService.IsSteamToolsLoaderPresent(steamRoot)
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("UNLOAD", $"Failed unloading AppID={game.AppId}: {ex.Message}");
+            return FailResult(game, ex.Message, steamRoot);
+        }
+    }
+
+    private static List<string> ParseManifestFilenames(string luaText)
+    {
+        var list = new List<string>();
+        foreach (Match m in Regex.Matches(luaText, @"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""']\s*\)", RegexOptions.IgnoreCase))
+        {
+            list.Add($"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest");
+        }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private void RemoveFromInstalledIndex(int appId)
+    {
+        try
+        {
+            var indexPath = Path.Combine(_cacheRoot, "installed.json");
+            if (!File.Exists(indexPath)) return;
+            var records = JsonSerializer.Deserialize<Dictionary<int, InstalledRecord>>(File.ReadAllText(indexPath)) ?? [];
+            if (records.Remove(appId))
+            {
+                File.WriteAllText(indexPath, JsonSerializer.Serialize(records, new JsonSerializerOptions { WriteIndented = true }));
+            }
+        }
+        catch
+        {
+            // Non-critical index cleanup.
+        }
+    }
+
+    private static List<(ArtifactFile File, string TargetPath, string BackupSubFolder)> MapTargets(
+        List<ArtifactFile> files,
+        int appId,
+        string steamRoot,
+        string stPluginDir,
+        string depotCacheDir)
+    {
+        var targets = new List<(ArtifactFile, string, string)>();
+        foreach (var file in files)
+        {
+            switch (file.Kind)
+            {
+                case ArtifactKind.Lua:
+                {
+                    var luaName = file.FileName.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
+                        ? file.FileName
+                        : $"{appId}.lua";
+                    targets.Add((file, Path.Combine(stPluginDir, luaName), "stplug-in"));
+                    break;
+                }
+                case ArtifactKind.Manifest:
+                    targets.Add((file, Path.Combine(depotCacheDir, file.FileName), "depotcache"));
+                    break;
+                case ArtifactKind.Acf:
+                    targets.Add((file, Path.Combine(steamRoot, "steamapps", file.FileName), "steamapps"));
+                    break;
+                case ArtifactKind.KeyVdf:
+                    // Key.vdf is cached/downloaded for reference; SteamTools uses the .lua addappid() keys.
+                    break;
+            }
+        }
+        return targets;
+    }
+
+    /// <summary>
+    /// Ensures the Lua registration script explicitly calls addappid(appId) so SteamTools registers the app.
+    /// </summary>
+    public static byte[] EnsureAppIdRegisteredInLua(byte[] luaBytes, int appId)
+    {
+        var text = Encoding.UTF8.GetString(luaBytes);
+        var directive = $"addappid({appId})";
+        if (text.Contains(directive, StringComparison.OrdinalIgnoreCase) ||
+            text.Contains($"addappid({appId},", StringComparison.OrdinalIgnoreCase))
+        {
+            return luaBytes;
+        }
+
+        var updated = $"{directive}{Environment.NewLine}{text}";
+        return Encoding.UTF8.GetBytes(updated);
+    }
+
+    private void RecordInstalledIndex(GameResult game, string source, List<string> writtenFiles)
+    {
+        try
+        {
+            Directory.CreateDirectory(_cacheRoot);
+            var indexPath = Path.Combine(_cacheRoot, "installed.json");
+            Dictionary<int, InstalledRecord> records = [];
+            if (File.Exists(indexPath))
+            {
+                records = JsonSerializer.Deserialize<Dictionary<int, InstalledRecord>>(File.ReadAllText(indexPath)) ?? [];
+            }
+
+            records[game.AppId] = new InstalledRecord
+            {
+                AppId = game.AppId,
+                Title = game.Title,
+                Source = source,
+                InstalledAtUtc = DateTimeOffset.UtcNow,
+                Files = writtenFiles
+            };
+
+            File.WriteAllText(indexPath, JsonSerializer.Serialize(records, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // Non-critical index update.
+        }
+    }
+
+    private InstallResult FailResult(GameResult game, string error, string steamRoot) => new()
+    {
+        Succeeded = false,
+        AppId = game.AppId,
+        Title = game.Title,
+        Summary = "Installation failed.",
+        ErrorMessage = error,
+        LogFilePath = _logger.CurrentLogFilePath,
+        SteamRunning = IsSteamProcessRunning(),
+        SteamToolsLoaderDetected = ConfigService.IsSteamToolsLoaderPresent(steamRoot)
+    };
+
+    private static bool IsSteamProcessRunning()
+    {
+        try
+        {
+            return Process.GetProcessesByName("steam").Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed class InstalledRecord
+    {
+        public int AppId { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Source { get; set; } = string.Empty;
+        public DateTimeOffset InstalledAtUtc { get; set; }
+        public List<string> Files { get; set; } = [];
+    }
+}

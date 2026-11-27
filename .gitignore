@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+
+# Runtime local data, caches, logs, and personal config
+config.json
+cache/
+downloads/
+backups/
+logs/
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
