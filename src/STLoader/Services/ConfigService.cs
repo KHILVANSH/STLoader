@@ -7,7 +7,7 @@ namespace STLoader.Services;
 
 /// <summary>
 /// Loads/saves config.json, auto-detects Steam installation from the Windows Registry,
-/// and resolves workspace/SteamTools directories.
+/// and falls back to %LocalAppData%\STLoader when the executable folder is read-only.
 /// </summary>
 public sealed class ConfigService
 {
@@ -18,48 +18,55 @@ public sealed class ConfigService
     };
 
     public string BaseDirectory { get; }
+    public string WritableDataDirectory { get; }
 
     public ConfigService(string? baseDirectory = null)
     {
         BaseDirectory = string.IsNullOrWhiteSpace(baseDirectory)
             ? AppContext.BaseDirectory
             : Path.GetFullPath(baseDirectory);
+
+        WritableDataDirectory = IsDirectoryWritable(BaseDirectory)
+            ? BaseDirectory
+            : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "STLoader");
+
+        try
+        {
+            Directory.CreateDirectory(WritableDataDirectory);
+        }
+        catch
+        {
+            // Keep BaseDirectory as fallback.
+        }
     }
 
     public AppConfig LoadOrCreate()
     {
-        var configPath = Path.Combine(BaseDirectory, "config.json");
+        var configPath = Path.Combine(WritableDataDirectory, "config.json");
+        var legacyBaseConfig = Path.Combine(BaseDirectory, "config.json");
         var defaultCopyPath = Path.Combine(BaseDirectory, "config.default.json");
 
         AppConfig? config = null;
 
         if (File.Exists(configPath))
         {
-            try
-            {
-                var json = File.ReadAllText(configPath);
-                config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
-            }
-            catch
-            {
-                config = null;
-            }
+            config = TryReadConfig(configPath);
+        }
+        else if (File.Exists(legacyBaseConfig))
+        {
+            config = TryReadConfig(legacyBaseConfig);
         }
         else if (File.Exists(defaultCopyPath))
         {
-            try
-            {
-                var json = File.ReadAllText(defaultCopyPath);
-                config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
-            }
-            catch
-            {
-                config = null;
-            }
+            config = TryReadConfig(defaultCopyPath);
         }
 
         config ??= new AppConfig();
         config.SourceUrls ??= new SourceUrlConfig();
+        config.CloudBackup ??= new CloudBackupConfig();
+        config.CloudBackup.PerAppRules ??= [];
         config.ConfigFilePath = configPath;
 
         if (string.IsNullOrWhiteSpace(config.SteamPath) || !Directory.Exists(config.SteamPath))
@@ -86,17 +93,21 @@ public sealed class ConfigService
     public void Save(AppConfig config)
     {
         var target = string.IsNullOrWhiteSpace(config.ConfigFilePath)
-            ? Path.Combine(BaseDirectory, "config.json")
+            ? Path.Combine(WritableDataDirectory, "config.json")
             : config.ConfigFilePath;
 
         try
         {
+            var dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
             var json = JsonSerializer.Serialize(config, JsonOptions);
             File.WriteAllText(target, json);
         }
         catch
         {
-            // Do not crash if running from a read-only folder.
+            // Do not crash if running from a locked folder.
         }
     }
 
@@ -107,7 +118,34 @@ public sealed class ConfigService
             return Path.GetFullPath(configuredPath);
         }
 
-        return Path.GetFullPath(Path.Combine(BaseDirectory, configuredPath));
+        return Path.GetFullPath(Path.Combine(WritableDataDirectory, configuredPath));
+    }
+
+    private static AppConfig? TryReadConfig(string path)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsDirectoryWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".write_test_{Guid.NewGuid():N}");
+            using (File.Create(probe, 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static string GetStPluginDir(string steamPath) =>

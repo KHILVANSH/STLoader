@@ -1,10 +1,11 @@
+using System.Collections.ObjectModel;
 using System.Windows.Media.Imaging;
 using STLoader.Models;
 
 namespace STLoader.ViewModels;
 
 /// <summary>
-/// Presentation wrapper for one Steam game card in the poster grid and confirm panel.
+/// Presentation wrapper for one Steam game card in the poster grid, Loaded list, and confirm panel.
 /// </summary>
 public sealed class GameItemViewModel : ObservableObject
 {
@@ -21,10 +22,16 @@ public sealed class GameItemViewModel : ObservableObject
     private string? _trailerThumbnailUrl;
     private string? _trailerTitle;
     private string? _historyActionLabel;
+    private int _selectedMediaIndex = -1;
+    private bool _cloudSyncSaves = true;
+    private bool _cloudSyncAchievements = true;
+    private bool _cloudSyncFiles = true;
+    private Action<GameItemViewModel>? _onCloudRuleChanged;
 
-    public GameItemViewModel(GameResult model)
+    public GameItemViewModel(GameResult model, Action<GameItemViewModel>? onCloudRuleChanged = null)
     {
         Model = model;
+        _onCloudRuleChanged = onCloudRuleChanged;
         _hasLua = model.HasLua;
         _hasManifest = model.HasManifest;
         _isInstalledInSteam = model.IsInstalledInSteam;
@@ -34,9 +41,12 @@ public sealed class GameItemViewModel : ObservableObject
         _trailerUrl = model.TrailerUrl;
         _trailerThumbnailUrl = model.TrailerThumbnailUrl;
         _trailerTitle = model.TrailerTitle;
+
+        SetMediaItems(model.MediaItems);
     }
 
     public GameResult Model { get; }
+    public ObservableCollection<GameMediaItem> MediaItems { get; } = [];
 
     public int AppId => Model.AppId;
     public string Title => Model.Title;
@@ -180,10 +190,90 @@ public sealed class GameItemViewModel : ObservableObject
 
     public bool HasTrailer => !string.IsNullOrWhiteSpace(TrailerUrl);
 
+    public int SelectedMediaIndex
+    {
+        get => _selectedMediaIndex;
+        set
+        {
+            if (SetProperty(ref _selectedMediaIndex, value))
+            {
+                OnPropertyChanged(nameof(ActiveMediaItem));
+                OnPropertyChanged(nameof(IsActiveMediaVideo));
+                OnPropertyChanged(nameof(IsActiveMediaScreenshot));
+            }
+        }
+    }
+
+    public GameMediaItem? ActiveMediaItem =>
+        SelectedMediaIndex >= 0 && SelectedMediaIndex < MediaItems.Count
+            ? MediaItems[SelectedMediaIndex]
+            : null;
+
+    public bool HasMediaItems => MediaItems.Count > 0;
+    public bool IsActiveMediaVideo => ActiveMediaItem?.IsVideo == true;
+    public bool IsActiveMediaScreenshot => ActiveMediaItem is not null && !ActiveMediaItem.IsVideo;
+
+    public void SetMediaItems(IEnumerable<GameMediaItem>? items)
+    {
+        MediaItems.Clear();
+        if (items is not null)
+        {
+            foreach (var it in items)
+                MediaItems.Add(it);
+        }
+
+        OnPropertyChanged(nameof(HasMediaItems));
+        SelectedMediaIndex = MediaItems.Count > 0 ? 0 : -1;
+        OnPropertyChanged(nameof(ActiveMediaItem));
+        OnPropertyChanged(nameof(IsActiveMediaVideo));
+        OnPropertyChanged(nameof(IsActiveMediaScreenshot));
+    }
+
     public string? HistoryActionLabel
     {
         get => _historyActionLabel;
         set => SetProperty(ref _historyActionLabel, value);
+    }
+
+    // Per-loaded-game cloud backup toggles
+    public bool CloudSyncSaves
+    {
+        get => _cloudSyncSaves;
+        set
+        {
+            if (SetProperty(ref _cloudSyncSaves, value))
+                _onCloudRuleChanged?.Invoke(this);
+        }
+    }
+
+    public bool CloudSyncAchievements
+    {
+        get => _cloudSyncAchievements;
+        set
+        {
+            if (SetProperty(ref _cloudSyncAchievements, value))
+                _onCloudRuleChanged?.Invoke(this);
+        }
+    }
+
+    public bool CloudSyncFiles
+    {
+        get => _cloudSyncFiles;
+        set
+        {
+            if (SetProperty(ref _cloudSyncFiles, value))
+                _onCloudRuleChanged?.Invoke(this);
+        }
+    }
+
+    public void SetCloudRulesSilent(bool saves, bool achievements, bool files)
+    {
+        _cloudSyncSaves = saves;
+        _cloudSyncAchievements = achievements;
+        _cloudSyncFiles = files;
+        OnPropertyChanged(nameof(CloudSyncSaves));
+        OnPropertyChanged(nameof(CloudSyncAchievements));
+        OnPropertyChanged(nameof(CloudSyncFiles));
     }
 
     public string MetadataSummary

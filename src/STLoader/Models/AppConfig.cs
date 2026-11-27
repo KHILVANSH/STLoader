@@ -2,6 +2,13 @@ using System.Text.Json.Serialization;
 
 namespace STLoader.Models;
 
+public enum ThemePreference
+{
+    SystemDefault = 0,
+    Dark = 1,
+    Light = 2
+}
+
 /// <summary>
 /// Application configuration loaded from config.json.
 /// </summary>
@@ -12,6 +19,11 @@ public sealed class AppConfig
     public string CacheDir { get; set; } = "cache";
     public string BackupDir { get; set; } = "backups";
     public string LogDir { get; set; } = "logs";
+
+    public ThemePreference Theme { get; set; } = ThemePreference.SystemDefault;
+    public bool AutoUpdateFromRepo { get; set; } = false;
+    public string UpdateRepo { get; set; } = "KHILVANSH/STLoader";
+    public bool PrerequisitesChecked { get; set; } = false;
 
     public int ConnectTimeoutSeconds { get; set; } = 5;
     public int RequestTimeoutSeconds { get; set; } = 12;
@@ -83,10 +95,22 @@ public sealed class SourceUrlConfig
 /// </summary>
 public sealed class CloudBackupConfig
 {
+    public bool AutoBackupSavesToCloud { get; set; } = false;
     public string Provider { get; set; } = "Auto";
     public string SyncFolder { get; set; } = string.Empty;
     public string RcloneRemote { get; set; } = string.Empty;
     public bool IncludeSaves { get; set; } = true;
     public bool IncludeAchievements { get; set; } = true;
     public bool IncludeLuaScript { get; set; } = true;
+    public Dictionary<int, LoadedAppCloudRule> PerAppRules { get; set; } = [];
+}
+
+/// <summary>
+/// Per-game cloud sync preferences shown in the Loaded tab.
+/// </summary>
+public sealed class LoadedAppCloudRule
+{
+    public bool SyncSaves { get; set; } = true;
+    public bool SyncAchievements { get; set; } = true;
+    public bool SyncFiles { get; set; } = true;
 }

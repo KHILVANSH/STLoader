@@ -263,8 +263,13 @@ public sealed class CloudSaveService
         var results = new List<(string, string)>();
         var appIdStr = appId.ToString();
 
+        var hasRule = _config.CloudBackup.PerAppRules.TryGetValue(appId, out var rule);
+        var includeSaves = hasRule ? rule!.SyncSaves : _config.CloudBackup.IncludeSaves;
+        var includeAchievements = hasRule ? rule!.SyncAchievements : _config.CloudBackup.IncludeAchievements;
+        var includeFiles = hasRule ? rule!.SyncFiles : _config.CloudBackup.IncludeLuaScript;
+
         // 1. Save data: <SteamPath>\userdata\<steam3Id>\<appId>\**
-        if (_config.CloudBackup.IncludeSaves)
+        if (includeSaves)
         {
             var userdataRoot = Path.Combine(steamRoot, "userdata");
             if (Directory.Exists(userdataRoot))
@@ -284,7 +289,7 @@ public sealed class CloudSaveService
         }
 
         // 2. Achievements & stats: <SteamPath>\appcache\stats\*_<appId>.bin
-        if (_config.CloudBackup.IncludeAchievements)
+        if (includeAchievements)
         {
             var statsDir = Path.Combine(steamRoot, "appcache", "stats");
             if (Directory.Exists(statsDir))
@@ -298,7 +303,7 @@ public sealed class CloudSaveService
         }
 
         // 3. Optional SteamTools lua registration script
-        if (_config.CloudBackup.IncludeLuaScript)
+        if (includeFiles)
         {
             var luaPath = Path.Combine(ConfigService.GetStPluginDir(steamRoot), $"{appIdStr}.lua");
             if (File.Exists(luaPath))

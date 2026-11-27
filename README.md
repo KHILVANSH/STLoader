@@ -1,12 +1,16 @@
 # STLoader
 
-Single-purpose Windows desktop utility for searching Steam titles by name or AppID, visually confirming the matching 2:3 game poster and optional trailer, loading or unloading `.lua` and `.manifest` artifacts into SteamTools / Steam directories, and backing up save data and achievements to a cloud-synced folder.
+Single-purpose Windows desktop utility for searching Steam titles by name or AppID, visually confirming the matching 2:3 game poster, Steam-style trailer/screenshot carousel, loading or unloading `.lua` and `.manifest` artifacts into SteamTools / Steam directories, and backing up save data and achievements to cloud storage.
 
 ## Prerequisites
 
+Checked automatically on first launch (`PrerequisiteDialog`), with direct links to official websites:
+
 - Windows 10/11 x64
-- .NET 8 SDK (or newer .NET SDK targeting `net8.0-windows`)
-- Steam installed locally (auto-detected from the Windows Registry; SteamTools `hid.dll` + `config\stplug-in` supported)
+- .NET 8.0 Desktop Runtime (x64) — https://dotnet.microsoft.com/en-us/download/dotnet/8.0
+- Steam Client — https://store.steampowered.com/about/
+- SteamTools (`hid.dll` + `config\stplug-in`) — https://www.steamtools.net/
+- Microsoft Edge WebView2 Runtime (recommended for inline HLS trailer playback) — https://developer.microsoft.com/en-us/microsoft-edge/webview2/
 
 ## Build and Run
 
@@ -28,14 +32,18 @@ Publish a portable self-contained single-file `STLoader.exe`:
 dotnet publish src\STLoader -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
-Run the portable binary from `publish\STLoader.exe`. No installer is required.
+Run the portable binary from `publish\STLoader.exe`. No installer is required. If launched from a read-only folder, configuration, caches, downloads, backups, and logs automatically fall back to `%LocalAppData%\STLoader`.
 
 ## Features
 
-- **Search & Sorting**: Debounced instant search (local cache first, remote fallback across Steam Store, `steamtools.site`, and SteamDB HTML) with **Relevance**, **Top**, **Newest**, and **Random** sort modes.
-- **Confirm, Trailer & Load/Unload**: Visual 2:3 poster confirmation, Steam trailer preview/playback (`Play`, `Stop`, `Mute`, or `Browser` fallback), per-step progress, **Add / Load to Steam**, and **Unload** (safely backing up `.lua` and unshared `.manifest` files before removal).
-- **History & Loaded Views**: Switch between **Results**, **History** (recently visited/loaded/unloaded games in `cache\history.json`), and **Loaded** (active `.lua` scripts in `<SteamPath>\config\stplug-in`).
-- **Optional Cloud Save & Achievement Sync**: Auto-detects local OneDrive / Google Drive / Dropbox / iCloud folders (or accepts any custom folder or `rclone` remote) to back up and restore `<SteamPath>\userdata\<steam3Id>\<appId>\` saves and `<SteamPath>\appcache\stats\*_<appId>.bin` achievements.
+- **Search & Themed Sorting**: Debounced instant search (local cache first, remote fallback across Steam Store, `steamtools.site`, and SteamDB HTML) with themed dropdown sorting for **Relevance**, **Top**, **Newest**, and **Random** (`Shuffle`).
+- **Steam-Style Media & Fluid Logs**: Confirm panel renders a Steam-style carousel for trailers (inline HLS/MP4 playback via WebView2 + embedded `hls.js`, plus browser fallback) and screenshots, alongside live timestamped **Processing Logs** during Load/Unload.
+- **Load & Unload**: Writes `<AppID>.lua` into `<SteamPath>\config\stplug-in\` and complements/writes `*.manifest` into `<SteamPath>\depotcache\` (plus `config\depotcache\` if present). Unloading safely backs up and removes `.lua` and unshared `.manifest` files without breaking shared depots.
+- **History & Loaded Views**: View recently visited/loaded/unloaded games under **History**, and manage active `.lua` apps under **Loaded** with per-game **Saves**, **Ach**, and **Files** cloud sync toggles.
+- **Settings**:
+  - **Theme**: `SystemDefault` (default), `Dark` (neon-accented `#0D0D0D` wavy backdrop), or `Light` (icy-blue wavy backdrop).
+  - **Cloud Save & Achievement Auto-Sync**: Optional automatic backup on Load/Unload with guided setup for OneDrive, Google Drive Desktop, Dropbox, iCloud Drive, custom folder, or `rclone`.
+  - **Auto-Update from Repo**: Disabled (`false`) by default; toggleable in Settings with manual `"Check Now"`.
 
 ## Keyboard Shortcuts
 
@@ -43,40 +51,4 @@ Run the portable binary from `publish\STLoader.exe`. No installer is required.
 - `Down` (in search): Move into the poster grid
 - `Arrow keys`: Navigate the 2:3 poster grid
 - `Enter`: Open the confirm panel for the selected game (and trigger Load when confirmed)
-- `Esc`: Close the confirm panel or cloud sync bar, or clear the active search query
-
-## Configuration (`config.json`)
-
-On first run, `STLoader` copies `config.default.json` to `config.json` next to the executable and auto-detects `SteamPath` from:
-
-1. `HKCU\Software\Valve\Steam\SteamPath` (and `SteamExe`)
-2. `HKLM\SOFTWARE\WOW6432Node\Valve\Steam\InstallPath`
-3. `HKLM\SOFTWARE\Valve\Steam\InstallPath`
-4. Fallback: `C:\Program Files (x86)\Steam`
-
-Configurable fields in `config.json`:
-
-- `SteamPath`: Steam installation root (can also be changed via the top-bar `Change` button)
-- `DownloadDir`, `CacheDir`, `BackupDir`, `LogDir`
-- `ConnectTimeoutSeconds`, `RequestTimeoutSeconds`, `MaxRetries`, `RetryBaseDelayMs`, `SearchDebounceMs`
-- `SearchCacheTtlMinutes`, `ArtifactProbeCacheTtlMinutes`, `MetadataCacheTtlMinutes`
-- `SourceUrls`: Configurable endpoints for Steam Store search/featured/appdetails, `steamtools.site`, SteamDB HTML, Steam vertical posters, ManifestHub, and ZIP/Lua community mirrors.
-- `CloudBackup`: Optional `Provider`, `SyncFolder`, `RcloneRemote`, `IncludeSaves`, `IncludeAchievements`, `IncludeLuaScript`.
-
-## Where Files Land
-
-- **Lua registration script**: `<SteamPath>\config\stplug-in\<AppID>.lua`
-- **Depot manifests**: `<SteamPath>\depotcache\<DepotID>_<ManifestID>.manifest`
-- **Overwrite & unload backups**: `backups\YYYYMMDD-HHMMSS\stplug-in\...` and `backups\YYYYMMDD-HHMMSS\depotcache\...`
-- **Downloaded payloads**: `downloads\<AppID>\`
-- **Disk caches**: `cache\catalog.json`, `cache\history.json`, `cache\search\`, `cache\probes\`, `cache\metadata\`, `cache\posters\`, `cache\artifacts\<AppID>\`, `cache\installed.json`
-- **Cloud save & achievement snapshots**: `<CloudSyncFolder>\STLoader-CloudBackups\<AppID>\save-ach-<AppID>-<timestamp>.zip`
-- **Plaintext logs**: `logs\stloader-YYYYMMDD.log`
-
-## Offline / Firewall-Blocked Behavior
-
-If outbound network access is disabled or blocked, `STLoader` does not hang or crash:
-
-- Search falls back to `cache\search\` and `cache\catalog.json` and displays an `OFFLINE / FIREWALL BLOCKED - LOCAL CACHE MODE` indicator.
-- Posters render a neutral dark placeholder containing the game title and AppID if not cached on disk.
-- Installations fall back to validated local artifacts in `cache\artifacts\<AppID>\` if available, or report a clear failure message listing the exact error and log path.
+- `Esc`: Close the confirm panel, cloud sync bar, or Settings tab, or clear the active search query

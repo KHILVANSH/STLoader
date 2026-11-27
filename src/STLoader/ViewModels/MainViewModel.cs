@@ -61,6 +61,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly BackupService _backups;
     private readonly SteamInstallerService _installer;
     private readonly CloudSaveService _cloudSync;
+    private readonly UpdateService _updater;
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _enrichCts;
@@ -86,6 +87,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isTrailerPlaying;
     private bool _isTrailerMuted = true;
     private string? _trailerError;
+    private string _updateStatusMessage = "Auto-update check is disabled by default.";
+    private UpdateCheckResult? _lastUpdateResult;
+    private bool _isCheckingUpdates;
 
     public MainViewModel()
     {
@@ -110,6 +114,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _backups = new BackupService(backupDir, _logger);
         _installer = new SteamInstallerService(_config, _artifacts, _backups, _logger, cacheDir);
         _cloudSync = new CloudSaveService(_config, _backups, _logger);
+        _updater = new UpdateService(_config, _http, _logger);
 
         AddToSteamCommand = new RelayCommand(_ => _ = ExecuteInstallAsync(), _ => CanInstall);
         UnloadFromSteamCommand = new RelayCommand(_ => _ = ExecuteUnloadAsync(), _ => CanUnload);
@@ -118,19 +123,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ClearHistoryCommand = new RelayCommand(_ => ClearHistory());
         ReshuffleCommand = new RelayCommand(_ => ReshuffleCurrent());
         ToggleCloudPanelCommand = new RelayCommand(_ => IsCloudPanelOpen = !IsCloudPanelOpen);
-        BackupCloudCommand = new RelayCommand(_ => _ = ExecuteCloudBackupAsync(), _ => !IsCloudBusy && CloudTargetAppId > 0);
-        RestoreCloudCommand = new RelayCommand(_ => _ = ExecuteCloudRestoreAsync(), _ => !IsCloudBusy && CloudTargetAppId > 0);
+        BackupCloudCommand = new RelayCommand(p => _ = ExecuteCloudBackupAsync(p as GameItemViewModel), _ => !IsCloudBusy && (pIsValid() || CloudTargetAppId > 0));
+        RestoreCloudCommand = new RelayCommand(p => _ = ExecuteCloudRestoreAsync(p as GameItemViewModel), _ => !IsCloudBusy && (pIsValid() || CloudTargetAppId > 0));
+        BackupAllLoadedCommand = new RelayCommand(_ => _ = ExecuteBackupAllLoadedAsync(), _ => !IsCloudBusy);
+        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => !IsCheckingUpdates);
+        PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
+        NextMediaCommand = new RelayCommand(_ => StepMedia(1), _ => ConfirmGame?.MediaItems.Count > 1);
+
+        bool pIsValid() => ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0;
 
         RefreshDetectedCloudProviders();
         InitializeSteps(isUnload: false);
         LoadInitialCachedView();
+
+        if (_config.AutoUpdateFromRepo)
+        {
+            _ = CheckForUpdatesAsync();
+        }
     }
 
     public ObservableCollection<GameItemViewModel> Results { get; } = [];
     public ObservableCollection<InstallStepViewModel> InstallSteps { get; } = [];
+    public ObservableCollection<string> ProcessingLogs { get; } = [];
     public ObservableCollection<string> DetectedCloudFolders { get; } = [];
 
     public IReadOnlyList<SortMode> SortModes { get; } = [SortMode.Relevance, SortMode.Top, SortMode.Newest, SortMode.Random];
+    public IReadOnlyList<ThemePreference> ThemeOptions { get; } = [ThemePreference.SystemDefault, ThemePreference.Dark, ThemePreference.Light];
+    public IReadOnlyList<string> CloudProviderOptions { get; } = ["Auto", "OneDrive", "GoogleDrive", "Dropbox", "iCloudDrive", "CustomFolder", "Rclone"];
 
     public RelayCommand AddToSteamCommand { get; }
     public RelayCommand UnloadFromSteamCommand { get; }
@@ -141,6 +160,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ToggleCloudPanelCommand { get; }
     public RelayCommand BackupCloudCommand { get; }
     public RelayCommand RestoreCloudCommand { get; }
+    public RelayCommand BackupAllLoadedCommand { get; }
+    public RelayCommand CheckUpdatesCommand { get; }
+    public RelayCommand PrevMediaCommand { get; }
+    public RelayCommand NextMediaCommand { get; }
 
     public string SteamPathDisplay => _config.SteamPath;
     public string SteamToolsLoaderStatus => ConfigService.IsSteamToolsLoaderPresent(_config.SteamPath)
@@ -149,6 +172,124 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string ConfigPathDisplay => _config.ConfigFilePath;
     public string LogPathDisplay => _logger.CurrentLogFilePath;
+    public string DownloadDirDisplay => _configService.ResolvePath(_config.DownloadDir);
+    public string CacheDirDisplay => _configService.ResolvePath(_config.CacheDir);
+    public string BackupDirDisplay => _configService.ResolvePath(_config.BackupDir);
+    public string CurrentVersionDisplay => UpdateService.GetCurrentVersionString();
+
+    public ThemePreference SelectedTheme
+    {
+        get => _config.Theme;
+        set
+        {
+            if (_config.Theme != value)
+            {
+                _config.Theme = value;
+                _configService.Save(_config);
+                ThemeService.ApplyTheme(value);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool AutoUpdateFromRepo
+    {
+        get => _config.AutoUpdateFromRepo;
+        set
+        {
+            if (_config.AutoUpdateFromRepo != value)
+            {
+                _config.AutoUpdateFromRepo = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                if (value) _ = CheckForUpdatesAsync();
+                else UpdateStatusMessage = "Auto-update check is disabled.";
+            }
+        }
+    }
+
+    public string UpdateRepo
+    {
+        get => _config.UpdateRepo;
+        set
+        {
+            if (_config.UpdateRepo != value)
+            {
+                _config.UpdateRepo = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool IsCheckingUpdates
+    {
+        get => _isCheckingUpdates;
+        set
+        {
+            if (SetProperty(ref _isCheckingUpdates, value))
+                CheckUpdatesCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string UpdateStatusMessage
+    {
+        get => _updateStatusMessage;
+        set => SetProperty(ref _updateStatusMessage, value);
+    }
+
+    public UpdateCheckResult? LastUpdateResult
+    {
+        get => _lastUpdateResult;
+        set
+        {
+            if (SetProperty(ref _lastUpdateResult, value))
+                OnPropertyChanged(nameof(HasAvailableUpdate));
+        }
+    }
+
+    public bool HasAvailableUpdate => LastUpdateResult?.UpdateAvailable == true;
+
+    public bool AutoBackupSavesToCloud
+    {
+        get => _config.CloudBackup.AutoBackupSavesToCloud;
+        set
+        {
+            if (_config.CloudBackup.AutoBackupSavesToCloud != value)
+            {
+                _config.CloudBackup.AutoBackupSavesToCloud = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(NeedsCloudProviderSetup));
+                if (value && string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()))
+                {
+                    CloudStatusMessage = "Select a cloud provider / sync folder below to enable automatic save & achievement backups.";
+                }
+            }
+        }
+    }
+
+    public string SelectedCloudProvider
+    {
+        get => _config.CloudBackup.Provider;
+        set
+        {
+            if (_config.CloudBackup.Provider != value)
+            {
+                _config.CloudBackup.Provider = value;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(EffectiveCloudRootDisplay));
+                OnPropertyChanged(nameof(NeedsCloudProviderSetup));
+            }
+        }
+    }
+
+    public bool NeedsCloudProviderSetup =>
+        AutoBackupSavesToCloud && string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()) &&
+        string.IsNullOrWhiteSpace(CloudRcloneRemote);
+
+    private string? EffectiveCloudRootDisplayOnly() => _cloudSync.ResolveEffectiveBackupRoot();
 
     public SortMode SelectedSort
     {
@@ -175,10 +316,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsSearchTab));
                 OnPropertyChanged(nameof(IsHistoryTab));
                 OnPropertyChanged(nameof(IsLoadedTab));
+                OnPropertyChanged(nameof(IsSettingsTab));
+                OnPropertyChanged(nameof(ShowGridWorkspace));
                 LoadActiveTabView();
             }
         }
     }
+
+    public bool ShowGridWorkspace => ActiveTab != ViewTabMode.Settings;
 
     public bool IsSearchTab
     {
@@ -198,6 +343,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set { if (value) ActiveTab = ViewTabMode.Loaded; }
     }
 
+    public bool IsSettingsTab
+    {
+        get => ActiveTab == ViewTabMode.Settings;
+        set { if (value) ActiveTab = ViewTabMode.Settings; }
+    }
+
     public string SearchQuery
     {
         get => _searchQuery;
@@ -212,6 +363,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     OnPropertyChanged(nameof(IsSearchTab));
                     OnPropertyChanged(nameof(IsHistoryTab));
                     OnPropertyChanged(nameof(IsLoadedTab));
+                    OnPropertyChanged(nameof(IsSettingsTab));
+                    OnPropertyChanged(nameof(ShowGridWorkspace));
                 }
                 ScheduleDebouncedSearch(value);
             }
@@ -283,6 +436,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 UnloadFromSteamCommand.RaiseCanExecuteChanged();
                 BackupCloudCommand.RaiseCanExecuteChanged();
                 RestoreCloudCommand.RaiseCanExecuteChanged();
+                PrevMediaCommand.RaiseCanExecuteChanged();
+                NextMediaCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -340,6 +495,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool HasInstallResult => InstallResult is not null;
     public bool InstallSucceeded => InstallResult?.Succeeded == true;
     public bool InstallFailed => InstallResult is not null && !InstallResult.Succeeded;
+    public bool HasProcessingLogs => ProcessingLogs.Count > 0;
 
     public string FilesSectionHeader => InstallResult?.SourceUsed == "Unload"
         ? "Files Unloaded:"
@@ -351,7 +507,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? $"{InstallResult.BackupDirectory} ({InstallResult.BackedUpFiles.Count} file(s))"
             : "None (no existing files overwritten)";
 
-    // Trailer state
     public bool IsTrailerPlaying
     {
         get => _isTrailerPlaying;
@@ -370,16 +525,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _trailerError, value);
     }
 
-    // Optional Cloud Sync panel properties
     public bool IsCloudPanelOpen
     {
         get => _isCloudPanelOpen;
         set
         {
-            if (SetProperty(ref _isCloudPanelOpen, value))
-            {
-                if (value) RefreshDetectedCloudProviders();
-            }
+            if (SetProperty(ref _isCloudPanelOpen, value) && value)
+                RefreshDetectedCloudProviders();
         }
     }
 
@@ -394,6 +546,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _configService.Save(_config);
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(EffectiveCloudRootDisplay));
+                OnPropertyChanged(nameof(NeedsCloudProviderSetup));
             }
         }
     }
@@ -408,6 +561,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _config.CloudBackup.RcloneRemote = value;
                 _configService.Save(_config);
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(NeedsCloudProviderSetup));
             }
         }
     }
@@ -473,6 +627,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 BackupCloudCommand.RaiseCanExecuteChanged();
                 RestoreCloudCommand.RaiseCanExecuteChanged();
+                BackupAllLoadedCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -522,6 +677,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ConfirmGame = item;
         InstallResult = null;
         InstallProgressPercent = 0;
+        ProcessingLogs.Clear();
+        OnPropertyChanged(nameof(HasProcessingLogs));
         InitializeSteps(isUnload: false);
 
         _history.Record(item.Model, item.IsInstalledInSteam ? "Viewed (Loaded)" : "Viewed");
@@ -543,17 +700,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ConfirmGame = null;
         InstallResult = null;
         InstallProgressPercent = 0;
+        ProcessingLogs.Clear();
+        OnPropertyChanged(nameof(HasProcessingLogs));
         InitializeSteps(isUnload: false);
+    }
+
+    public void StepMedia(int delta)
+    {
+        if (ConfirmGame is null || ConfirmGame.MediaItems.Count == 0) return;
+        IsTrailerPlaying = false;
+        TrailerError = null;
+        var count = ConfirmGame.MediaItems.Count;
+        var next = (ConfirmGame.SelectedMediaIndex + delta + count) % count;
+        ConfirmGame.SelectedMediaIndex = next;
+    }
+
+    private void OnPerAppCloudRuleChanged(GameItemViewModel item)
+    {
+        _config.CloudBackup.PerAppRules[item.AppId] = new LoadedAppCloudRule
+        {
+            SyncSaves = item.CloudSyncSaves,
+            SyncAchievements = item.CloudSyncAchievements,
+            SyncFiles = item.CloudSyncFiles
+        };
+        _configService.Save(_config);
     }
 
     private void RefreshDetectedCloudProviders()
     {
         DetectedCloudFolders.Clear();
-        foreach (var (provider, path) in CloudSaveService.DetectLocalCloudFolders())
+        foreach (var (_, path) in CloudSaveService.DetectLocalCloudFolders())
         {
             DetectedCloudFolders.Add(path);
         }
         OnPropertyChanged(nameof(EffectiveCloudRootDisplay));
+        OnPropertyChanged(nameof(NeedsCloudProviderSetup));
     }
 
     private void InitializeSteps(bool isUnload)
@@ -610,6 +791,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                         NormalizedTitle = TitleNormalizer.NormalizeTitle(e.Title),
                         PosterUrl = _config.SourceUrls.PosterPrimary.Replace("{appId}", e.AppId.ToString()),
                         FallbackPosterUrl = _config.SourceUrls.PosterFallback.Replace("{appId}", e.AppId.ToString()),
+                        HeaderImageUrl = cat?.HeaderImageUrl,
+                        StoreTinyImageUrl = cat?.StoreTinyImageUrl,
                         HasLua = e.HasLua ?? cat?.HasLua,
                         HasManifest = e.HasManifest ?? cat?.HasManifest,
                         IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, e.AppId),
@@ -633,6 +816,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     : "No .lua scripts currently loaded in config\\stplug-in.";
                 break;
             }
+            case ViewTabMode.Settings:
+                RefreshDetectedCloudProviders();
+                StatusMessage = "Settings";
+                break;
             default:
                 ScheduleDebouncedSearch(SearchQuery);
                 break;
@@ -663,6 +850,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ApplyResults(sortedLocal);
             return;
         }
+
+        if (ActiveTab == ViewTabMode.Settings)
+            return;
 
         if (string.IsNullOrWhiteSpace(TitleNormalizer.CleanSearchQuery(SearchQuery)))
         {
@@ -697,13 +887,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var meta = await _metadata.GetMetadataAsync(item.AppId);
             if (meta is null) return;
-            item.Model.ReleaseDateUtc = meta.ReleaseDateUtc;
-            item.Model.ReleaseDateText = meta.ReleaseDateText;
-            item.Model.RecommendationsCount = meta.RecommendationsCount;
-            item.Model.MetacriticScore = meta.MetacriticScore;
-            item.Model.TrailerUrl = meta.TrailerUrl;
-            item.Model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
-            item.Model.TrailerTitle = meta.TrailerTitle;
+            ApplyMetadataToModel(item.Model, meta);
         });
 
         await Task.WhenAll(tasks);
@@ -721,6 +905,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var meta = await Task.Run(() => _metadata.GetMetadataAsync(item.AppId, cts.Token), cts.Token);
             if (meta is null || cts.IsCancellationRequested) return;
 
+            ApplyMetadataToModel(item.Model, meta);
+
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 item.ReleaseDateText = meta.ReleaseDateText;
@@ -729,20 +915,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 item.TrailerUrl = meta.TrailerUrl;
                 item.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
                 item.TrailerTitle = meta.TrailerTitle;
-
-                item.Model.ReleaseDateUtc = meta.ReleaseDateUtc;
-                item.Model.ReleaseDateText = meta.ReleaseDateText;
-                item.Model.RecommendationsCount = meta.RecommendationsCount;
-                item.Model.MetacriticScore = meta.MetacriticScore;
-                item.Model.TrailerUrl = meta.TrailerUrl;
-                item.Model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
-                item.Model.TrailerTitle = meta.TrailerTitle;
+                item.SetMediaItems(meta.MediaItems);
+                PrevMediaCommand.RaiseCanExecuteChanged();
+                NextMediaCommand.RaiseCanExecuteChanged();
             });
+
+            if (item.Poster is null && !string.IsNullOrWhiteSpace(meta.HeaderImageUrl))
+            {
+                var fallbackBmp = await _posters.GetPosterAsync(item.Model, cts.Token);
+                if (fallbackBmp is not null && !cts.IsCancellationRequested)
+                {
+                    await Application.Current.Dispatcher.InvokeAsync(() => item.Poster = fallbackBmp);
+                }
+            }
         }
         catch (OperationCanceledException)
         {
             // Ignore.
         }
+    }
+
+    private static void ApplyMetadataToModel(GameResult model, GameMetadata meta)
+    {
+        model.ReleaseDateUtc = meta.ReleaseDateUtc;
+        model.ReleaseDateText = meta.ReleaseDateText;
+        model.RecommendationsCount = meta.RecommendationsCount;
+        model.MetacriticScore = meta.MetacriticScore;
+        model.HeaderImageUrl ??= meta.HeaderImageUrl;
+        model.TrailerUrl = meta.TrailerUrl;
+        model.TrailerThumbnailUrl = meta.TrailerThumbnailUrl;
+        model.TrailerTitle = meta.TrailerTitle;
+        model.MediaItems = meta.MediaItems;
     }
 
     private void ScheduleDebouncedSearch(string rawQuery)
@@ -814,9 +1017,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Results.Clear();
         foreach (var m in models)
         {
-            var vm = new GameItemViewModel(m);
+            var vm = new GameItemViewModel(m, OnPerAppCloudRuleChanged);
+            if (_config.CloudBackup.PerAppRules.TryGetValue(m.AppId, out var rule))
+            {
+                vm.SetCloudRulesSilent(rule.SyncSaves, rule.SyncAchievements, rule.SyncFiles);
+            }
             if (historyActions is not null && historyActions.TryGetValue(m.AppId, out var act))
                 vm.HistoryActionLabel = act;
+
             Results.Add(vm);
         }
 
@@ -831,7 +1039,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var posterTasks = items.Select(async item =>
         {
             if (ct.IsCancellationRequested) return;
-            var bmp = await _posters.GetPosterAsync(item.AppId, ct);
+            var bmp = await _posters.GetPosterAsync(item.Model, ct);
+            if (bmp is null && !ct.IsCancellationRequested)
+            {
+                var meta = await _metadata.GetMetadataAsync(item.AppId, ct);
+                if (meta is not null && !string.IsNullOrWhiteSpace(meta.HeaderImageUrl))
+                {
+                    item.Model.HeaderImageUrl = meta.HeaderImageUrl;
+                    bmp = await _posters.GetPosterAsync(item.Model, ct);
+                }
+            }
             if (ct.IsCancellationRequested) return;
 
             await Application.Current.Dispatcher.InvokeAsync(() =>
@@ -881,6 +1098,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsInstalling = true;
         InstallResult = null;
         InstallProgressPercent = 5;
+        ProcessingLogs.Clear();
+        OnPropertyChanged(nameof(HasProcessingLogs));
         InitializeSteps(isUnload: false);
 
         _installCts?.Cancel();
@@ -902,9 +1121,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         });
 
+        var logProgress = new Progress<string>(line =>
+        {
+            ProcessingLogs.Add(line);
+            OnPropertyChanged(nameof(HasProcessingLogs));
+        });
+
         try
         {
-            var result = await Task.Run(() => _installer.InstallAsync(target.Model, progress, ct), ct);
+            var result = await Task.Run(() => _installer.InstallAsync(target.Model, progress, ct, logProgress), ct);
             InstallResult = result;
             InstallProgressPercent = result.Succeeded ? 100 : InstallProgressPercent;
 
@@ -918,6 +1143,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _history.Record(target.Model, "Loaded");
                 StatusMessage = result.Summary;
                 UnloadFromSteamCommand.RaiseCanExecuteChanged();
+
+                if (AutoBackupSavesToCloud && !string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()))
+                {
+                    ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Auto-syncing saves/achievements to cloud...");
+                    var syncReport = await _cloudSync.BackupAppAsync(target.AppId, target.Title, ct);
+                    ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Cloud sync: {syncReport.Summary}");
+                }
             }
             else
             {
@@ -927,6 +1159,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("INSTALL", $"Unhandled install failure: {ex.Message}");
+            ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
             InstallResult = new InstallResult
             {
                 Succeeded = false,
@@ -951,6 +1184,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsInstalling = true;
         InstallResult = null;
         InstallProgressPercent = 10;
+        ProcessingLogs.Clear();
+        OnPropertyChanged(nameof(HasProcessingLogs));
         InitializeSteps(isUnload: true);
 
         _installCts?.Cancel();
@@ -971,9 +1206,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         });
 
+        var logProgress = new Progress<string>(line =>
+        {
+            ProcessingLogs.Add(line);
+            OnPropertyChanged(nameof(HasProcessingLogs));
+        });
+
         try
         {
-            var result = await Task.Run(() => _installer.UnloadAsync(target.Model, progress, ct), ct);
+            if (AutoBackupSavesToCloud && !string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()))
+            {
+                ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Auto-backing up saves/achievements before unload...");
+                await _cloudSync.BackupAppAsync(target.AppId, target.Title, ct);
+            }
+
+            var result = await Task.Run(() => _installer.UnloadAsync(target.Model, progress, ct, logProgress), ct);
             InstallResult = result;
             InstallProgressPercent = result.Succeeded ? 100 : InstallProgressPercent;
 
@@ -994,6 +1241,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("UNLOAD", $"Unhandled unload failure: {ex.Message}");
+            ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
             InstallResult = new InstallResult
             {
                 Succeeded = false,
@@ -1010,12 +1258,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task ExecuteCloudBackupAsync()
+    private async Task ExecuteCloudBackupAsync(GameItemViewModel? item = null)
     {
-        var appId = CloudTargetAppId;
+        var appId = item?.AppId ?? CloudTargetAppId;
         if (appId <= 0 || IsCloudBusy) return;
 
-        var title = ConfirmGame?.Title ?? SelectedGame?.Title;
+        var title = item?.Title ?? ConfirmGame?.Title ?? SelectedGame?.Title;
         IsCloudBusy = true;
         CloudStatusMessage = $"Backing up saves and achievements for AppID {appId}...";
         try
@@ -1033,9 +1281,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task ExecuteCloudRestoreAsync()
+    private async Task ExecuteCloudRestoreAsync(GameItemViewModel? item = null)
     {
-        var appId = CloudTargetAppId;
+        var appId = item?.AppId ?? CloudTargetAppId;
         if (appId <= 0 || IsCloudBusy) return;
 
         IsCloudBusy = true;
@@ -1052,6 +1300,50 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsCloudBusy = false;
+        }
+    }
+
+    private async Task ExecuteBackupAllLoadedAsync()
+    {
+        var loaded = _search.GetLoadedSteamApps();
+        if (loaded.Count == 0)
+        {
+            StatusMessage = "No loaded games found in config\\stplug-in.";
+            return;
+        }
+
+        IsCloudBusy = true;
+        var ok = 0;
+        try
+        {
+            foreach (var g in loaded)
+            {
+                var rep = await _cloudSync.BackupAppAsync(g.AppId, g.Title);
+                if (rep.Succeeded) ok++;
+            }
+            CloudStatusMessage = $"Synced {ok}/{loaded.Count} loaded game(s) to cloud backup.";
+            StatusMessage = CloudStatusMessage;
+        }
+        finally
+        {
+            IsCloudBusy = false;
+        }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (IsCheckingUpdates) return;
+        IsCheckingUpdates = true;
+        UpdateStatusMessage = "Checking GitHub releases...";
+        try
+        {
+            var res = await _updater.CheckForUpdatesAsync();
+            LastUpdateResult = res;
+            UpdateStatusMessage = res.Message;
+        }
+        finally
+        {
+            IsCheckingUpdates = false;
         }
     }
 

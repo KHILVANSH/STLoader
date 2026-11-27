@@ -136,6 +136,7 @@ public sealed partial class ArtifactService
         var mhBundle = await TryDownloadFromManifestHubAsync(appId, detailProgress, errors, ct).ConfigureAwait(false);
         if (mhBundle is not null)
         {
+            await FillMissingManifestsFromHubAsync(appId, mhBundle.Files, detailProgress, ct).ConfigureAwait(false);
             PersistDownloadsAndCache(appId, mhBundle.Files);
             return (mhBundle, null);
         }
@@ -150,6 +151,7 @@ public sealed partial class ArtifactService
             var mirrorBundle = await TryDownloadFromUrlAsync(appId, url, errors, ct).ConfigureAwait(false);
             if (mirrorBundle is not null)
             {
+                await FillMissingManifestsFromHubAsync(appId, mirrorBundle.Files, detailProgress, ct).ConfigureAwait(false);
                 PersistDownloadsAndCache(appId, mirrorBundle.Files);
                 return (mirrorBundle, null);
             }
@@ -160,6 +162,7 @@ public sealed partial class ArtifactService
         var stSiteBundle = await TryDownloadFromSteamToolsSiteAsync(appId, errors, ct).ConfigureAwait(false);
         if (stSiteBundle is not null)
         {
+            await FillMissingManifestsFromHubAsync(appId, stSiteBundle.Files, detailProgress, ct).ConfigureAwait(false);
             PersistDownloadsAndCache(appId, stSiteBundle.Files);
             return (stSiteBundle, null);
         }
@@ -527,5 +530,43 @@ public sealed partial class ArtifactService
             SourceHint = "Cached",
             CheckedAtUtc = DateTimeOffset.UtcNow
         });
+    }
+
+    private async Task FillMissingManifestsFromHubAsync(
+        int appId,
+        List<ArtifactFile> files,
+        IProgress<string>? detailProgress,
+        CancellationToken ct)
+    {
+        var luaFile = files.FirstOrDefault(f => f.Kind == ArtifactKind.Lua);
+        if (luaFile is null || files.Any(f => f.Kind == ArtifactKind.Manifest))
+            return;
+
+        var rawBase = _config.SourceUrls.ManifestHubRawBase.Replace("{appId}", appId.ToString()).TrimEnd('/');
+        var luaText = Encoding.UTF8.GetString(luaFile.Content);
+        foreach (Match m in SetManifestIdRegex().Matches(luaText))
+        {
+            ct.ThrowIfCancellationRequested();
+            var manifestName = $"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest";
+            if (files.Any(f => f.FileName.Equals(manifestName, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var manifestUrl = $"{rawBase}/{manifestName}";
+            detailProgress?.Report($"Complementing manifest {manifestName} from ManifestHub...");
+            var mRes = await _http.GetAsync(manifestUrl, ct).ConfigureAwait(false);
+            if (!mRes.Success || mRes.Bytes is null) continue;
+
+            var check = ArtifactValidator.Validate(manifestName, mRes.Bytes);
+            if (!check.IsValid) continue;
+
+            files.Add(new ArtifactFile
+            {
+                FileName = manifestName,
+                Kind = ArtifactKind.Manifest,
+                Content = mRes.Bytes,
+                SourceUrl = manifestUrl,
+                CachedDownloadPath = string.Empty
+            });
+        }
     }
 }

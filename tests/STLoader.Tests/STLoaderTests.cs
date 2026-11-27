@@ -231,7 +231,7 @@ public sealed class STLoaderTests : IDisposable
     }
 
     [Fact]
-    public void MetadataService_ParsesTrailersAndMetrics()
+    public void MetadataService_ParsesTrailersScreenshotsAndMetrics()
     {
         const string json = """
         {
@@ -239,6 +239,7 @@ public sealed class STLoaderTests : IDisposable
             "success": true,
             "data": {
               "name": "Sekiro",
+              "header_image": "https://example.invalid/header.jpg",
               "recommendations": { "total": 250000 },
               "metacritic": { "score": 88 },
               "release_date": { "date": "21 Mar, 2019" },
@@ -247,6 +248,12 @@ public sealed class STLoaderTests : IDisposable
                   "name": "Launch Trailer",
                   "thumbnail": "https://example.invalid/thumb.jpg",
                   "hls_h264": "https://example.invalid/trailer.m3u8"
+                }
+              ],
+              "screenshots": [
+                {
+                  "path_thumbnail": "https://example.invalid/ss1_thumb.jpg",
+                  "path_full": "https://example.invalid/ss1_full.jpg"
                 }
               ]
             }
@@ -259,8 +266,89 @@ public sealed class STLoaderTests : IDisposable
         Assert.Equal(250000, meta.RecommendationsCount);
         Assert.Equal(88, meta.MetacriticScore);
         Assert.Equal(2019, meta.ReleaseDateUtc?.Year);
+        Assert.Equal("https://example.invalid/header.jpg", meta.HeaderImageUrl);
         Assert.Equal("https://example.invalid/trailer.m3u8", meta.TrailerUrl);
-        Assert.Equal("Launch Trailer", meta.TrailerTitle);
+        Assert.Equal(2, meta.MediaItems.Count);
+        Assert.Equal(MediaItemKind.Video, meta.MediaItems[0].Kind);
+        Assert.Equal(MediaItemKind.Screenshot, meta.MediaItems[1].Kind);
+    }
+
+    [Fact]
+    public void ThemeAndDefaults_ResolveCorrectly()
+    {
+        var cfg = new AppConfig();
+        Assert.Equal(ThemePreference.SystemDefault, cfg.Theme);
+        Assert.False(cfg.AutoUpdateFromRepo);
+        Assert.False(ThemeService.ResolveIsLight(ThemePreference.Dark));
+        Assert.True(ThemeService.ResolveIsLight(ThemePreference.Light));
+
+        var prereqs = PrerequisiteService.CheckAll(null);
+        Assert.Equal(4, prereqs.Count);
+        Assert.All(prereqs, p => Assert.StartsWith("https://", p.OfficialDownloadUrl));
+    }
+
+    [Fact]
+    public async Task UpdateService_DetectsNewerReleaseAndHandlesOffline()
+    {
+        var config = new AppConfig { UpdateRepo = "example/STLoader" };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"tag_name":"v9.9.0","html_url":"https://github.com/example/STLoader/releases/tag/v9.9.0","assets":[{"name":"STLoader.exe","browser_download_url":"https://github.com/example/STLoader/releases/download/v9.9.0/STLoader.exe"}]}""")
+        });
+
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var updater = new UpdateService(config, http, logger);
+        var res = await updater.CheckForUpdatesAsync();
+        Assert.True(res.Succeeded);
+        Assert.True(res.UpdateAvailable);
+        Assert.Equal("v9.9.0", res.LatestVersion);
+
+        using var offlineHttp = new ResilientHttpClient(new AppConfig { MaxRetries = 0 }, logger,
+            new StubHandler(_ => throw new HttpRequestException("offline")));
+        var offlineRes = await new UpdateService(config, offlineHttp, logger).CheckForUpdatesAsync();
+        Assert.False(offlineRes.Succeeded);
+    }
+
+    [Fact]
+    public async Task CloudSaveService_RespectsPerAppLoadedRules()
+    {
+        var steamDir = Path.Combine(_tempDir, "Steam");
+        var cloudRoot = Path.Combine(_tempDir, "CloudDrive");
+        Directory.CreateDirectory(cloudRoot);
+
+        var saveDir = Path.Combine(steamDir, "userdata", "1000001", "814380", "remote");
+        var statsDir = Path.Combine(steamDir, "appcache", "stats");
+        var pluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        Directory.CreateDirectory(saveDir);
+        Directory.CreateDirectory(statsDir);
+        Directory.CreateDirectory(pluginDir);
+
+        File.WriteAllText(Path.Combine(saveDir, "slot0.sl2"), "save");
+        File.WriteAllBytes(Path.Combine(statsDir, "UserGameStats_1000001_814380.bin"), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(pluginDir, "814380.lua"), "addappid(814380)\n");
+
+        var config = new AppConfig
+        {
+            SteamPath = steamDir,
+            CloudBackup = new CloudBackupConfig
+            {
+                SyncFolder = cloudRoot,
+                PerAppRules =
+                {
+                    [814380] = new LoadedAppCloudRule { SyncSaves = false, SyncAchievements = true, SyncFiles = false }
+                }
+            }
+        };
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cloud = new CloudSaveService(config, new BackupService(Path.Combine(_tempDir, "backups"), logger), logger);
+        var report = await cloud.BackupAppAsync(814380, "Sekiro");
+
+        Assert.True(report.Succeeded);
+        Assert.Single(report.IncludedFiles);
+        Assert.Contains("UserGameStats_1000001_814380.bin", report.IncludedFiles[0]);
     }
 
     [Fact]

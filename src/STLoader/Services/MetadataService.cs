@@ -6,7 +6,7 @@ namespace STLoader.Services;
 
 /// <summary>
 /// Fetches and disk-caches Steam app metadata (release dates, recommendations, Metacritic,
-/// and trailer video URLs) from Steam appdetails.
+/// header art, trailers, and screenshots) from Steam appdetails.
 /// </summary>
 public sealed class MetadataService
 {
@@ -69,6 +69,7 @@ public sealed class MetadataService
         {
             AppId = appId,
             Title = data.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null,
+            HeaderImageUrl = data.TryGetProperty("header_image", out var hdrProp) ? hdrProp.GetString() : null,
             FetchedAtUtc = DateTimeOffset.UtcNow
         };
 
@@ -102,10 +103,42 @@ public sealed class MetadataService
                 if (string.IsNullOrWhiteSpace(trailerUrl))
                     continue;
 
-                meta.TrailerUrl = trailerUrl;
-                meta.TrailerTitle = movie.TryGetProperty("name", out var mt) ? mt.GetString() : null;
-                meta.TrailerThumbnailUrl = movie.TryGetProperty("thumbnail", out var thumb) ? thumb.GetString() : null;
-                break;
+                var title = movie.TryGetProperty("name", out var mt) ? mt.GetString() ?? "Trailer" : "Trailer";
+                var thumb = movie.TryGetProperty("thumbnail", out var th) ? th.GetString() ?? string.Empty : string.Empty;
+
+                meta.MediaItems.Add(new GameMediaItem
+                {
+                    Kind = MediaItemKind.Video,
+                    Title = title,
+                    ThumbnailUrl = thumb,
+                    MediaUrl = trailerUrl
+                });
+
+                if (string.IsNullOrWhiteSpace(meta.TrailerUrl))
+                {
+                    meta.TrailerUrl = trailerUrl;
+                    meta.TrailerTitle = title;
+                    meta.TrailerThumbnailUrl = thumb;
+                }
+            }
+        }
+
+        if (data.TryGetProperty("screenshots", out var shots) && shots.ValueKind == JsonValueKind.Array)
+        {
+            var idx = 1;
+            foreach (var shot in shots.EnumerateArray())
+            {
+                var thumb = shot.TryGetProperty("path_thumbnail", out var tp) ? tp.GetString() : null;
+                var full = shot.TryGetProperty("path_full", out var fp) ? fp.GetString() : thumb;
+                if (string.IsNullOrWhiteSpace(full)) continue;
+
+                meta.MediaItems.Add(new GameMediaItem
+                {
+                    Kind = MediaItemKind.Screenshot,
+                    Title = $"Screenshot {idx++}",
+                    ThumbnailUrl = thumb ?? full,
+                    MediaUrl = full
+                });
             }
         }
 
@@ -114,7 +147,6 @@ public sealed class MetadataService
 
     private static string? ExtractTrailerStreamUrl(JsonElement movie)
     {
-        // Prefer direct MP4 if Steam returns legacy mp4 object, then HLS H264 (.m3u8) supported by MediaElement on Windows.
         if (movie.TryGetProperty("mp4", out var mp4) && mp4.ValueKind == JsonValueKind.Object)
         {
             if (mp4.TryGetProperty("480", out var p480) && !string.IsNullOrWhiteSpace(p480.GetString()))

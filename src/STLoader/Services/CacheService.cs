@@ -41,12 +41,19 @@ public sealed class CacheService
 
     private void EnsureDirectories()
     {
-        Directory.CreateDirectory(_cacheRoot);
-        Directory.CreateDirectory(_searchDir);
-        Directory.CreateDirectory(_probeDir);
-        Directory.CreateDirectory(_posterDir);
-        Directory.CreateDirectory(_artifactsDir);
-        Directory.CreateDirectory(_metadataDir);
+        try
+        {
+            Directory.CreateDirectory(_cacheRoot);
+            Directory.CreateDirectory(_searchDir);
+            Directory.CreateDirectory(_probeDir);
+            Directory.CreateDirectory(_posterDir);
+            Directory.CreateDirectory(_artifactsDir);
+            Directory.CreateDirectory(_metadataDir);
+        }
+        catch
+        {
+            // Non-fatal if path is read-only.
+        }
     }
 
     public string GetPosterCachePath(int appId) => Path.Combine(_posterDir, $"{appId}.jpg");

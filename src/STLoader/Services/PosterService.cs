@@ -5,8 +5,9 @@ using STLoader.Models;
 namespace STLoader.Services;
 
 /// <summary>
-/// Loads and disk-caches 2:3 Steam vertical poster images without blocking the UI thread.
-/// Returns null gracefully if missing or offline so the UI renders its neutral placeholder.
+/// Loads and disk-caches Steam game artwork without blocking the UI thread.
+/// Tries vertical 2:3 library posters first, then hashed/header/tiny fallbacks so games
+/// without legacy library_600x900 assets still render artwork cleanly.
 /// </summary>
 public sealed class PosterService
 {
@@ -22,9 +23,9 @@ public sealed class PosterService
         _http = http;
     }
 
-    public async Task<BitmapImage?> GetPosterAsync(int appId, CancellationToken ct = default)
+    public async Task<BitmapImage?> GetPosterAsync(GameResult game, CancellationToken ct = default)
     {
-        var cached = _cache.TryReadPoster(appId);
+        var cached = _cache.TryReadPoster(game.AppId);
         if (cached is not null)
         {
             return DecodeBitmap(cached);
@@ -33,29 +34,37 @@ public sealed class PosterService
         await _concurrency.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // Re-check after semaphore wait.
-            cached = _cache.TryReadPoster(appId);
+            cached = _cache.TryReadPoster(game.AppId);
             if (cached is not null)
                 return DecodeBitmap(cached);
 
-            var primaryUrl = _config.SourceUrls.PosterPrimary.Replace("{appId}", appId.ToString());
-            var res = await _http.GetAsync(primaryUrl, ct).ConfigureAwait(false);
-
-            if (!res.Success || res.Bytes is null || res.Bytes.Length < 256)
+            var candidates = new List<string?>
             {
-                var fallbackUrl = _config.SourceUrls.PosterFallback.Replace("{appId}", appId.ToString());
-                res = await _http.GetAsync(fallbackUrl, ct).ConfigureAwait(false);
+                string.IsNullOrWhiteSpace(game.PosterUrl)
+                    ? _config.SourceUrls.PosterPrimary.Replace("{appId}", game.AppId.ToString())
+                    : game.PosterUrl,
+                game.FallbackPosterUrl ?? _config.SourceUrls.PosterFallback.Replace("{appId}", game.AppId.ToString()),
+                game.HeaderImageUrl,
+                $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{game.AppId}/header.jpg",
+                game.StoreTinyImageUrl
+            };
+
+            foreach (var url in candidates.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                ct.ThrowIfCancellationRequested();
+                var res = await _http.GetAsync(url!, ct).ConfigureAwait(false);
+                if (!res.Success || res.Bytes is null || res.Bytes.Length < 256)
+                    continue;
+
+                var bmp = DecodeBitmap(res.Bytes);
+                if (bmp is not null)
+                {
+                    _cache.SavePoster(game.AppId, res.Bytes);
+                    return bmp;
+                }
             }
 
-            if (!res.Success || res.Bytes is null || res.Bytes.Length < 256)
-                return null;
-
-            var bmp = DecodeBitmap(res.Bytes);
-            if (bmp is not null)
-            {
-                _cache.SavePoster(appId, res.Bytes);
-            }
-            return bmp;
+            return null;
         }
         catch
         {

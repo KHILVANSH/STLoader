@@ -301,6 +301,8 @@ public sealed partial class SearchService
 
                     var gr = CreateGameResult(appId, name, "SteamStore");
                     gr.PopularityRank = rank++;
+                    if (item.TryGetProperty("tiny_image", out var tinyProp))
+                        gr.StoreTinyImageUrl = tinyProp.GetString();
                     list.Add(gr);
                 }
             }
@@ -334,7 +336,10 @@ public sealed partial class SearchService
                     var name = item.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
                     if (string.IsNullOrWhiteSpace(name)) continue;
 
-                    list.Add(CreateGameResult(appId, name, "steamtools.site"));
+                    var gr = CreateGameResult(appId, name, "steamtools.site");
+                    if (item.TryGetProperty("image", out var imgProp))
+                        gr.StoreTinyImageUrl = imgProp.GetString();
+                    list.Add(gr);
                 }
             }
             return SourceSearchResult.Ok(list);
@@ -453,6 +458,10 @@ public sealed partial class SearchService
                 if (item.ReleaseDateUtc.HasValue && !existing.ReleaseDateUtc.HasValue) existing.ReleaseDateUtc = item.ReleaseDateUtc;
                 if (item.PopularityRank > 0 && (existing.PopularityRank == 0 || item.PopularityRank < existing.PopularityRank))
                     existing.PopularityRank = item.PopularityRank;
+                if (string.IsNullOrWhiteSpace(existing.StoreTinyImageUrl) && !string.IsNullOrWhiteSpace(item.StoreTinyImageUrl))
+                    existing.StoreTinyImageUrl = item.StoreTinyImageUrl;
+                if (string.IsNullOrWhiteSpace(existing.HeaderImageUrl) && !string.IsNullOrWhiteSpace(item.HeaderImageUrl))
+                    existing.HeaderImageUrl = item.HeaderImageUrl;
             }
             else
             {

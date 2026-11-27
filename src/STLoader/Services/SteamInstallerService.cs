@@ -40,17 +40,23 @@ public sealed class SteamInstallerService
     public async Task<InstallResult> InstallAsync(
         GameResult game,
         IProgress<InstallStepProgress> stepProgress,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<string>? logProgress = null)
     {
+        void EmitLog(string msg) =>
+            logProgress?.Report($"[{DateTime.Now:HH:mm:ss.fff}] {msg}");
+
         var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
         var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
         var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
+        var configDepotCacheDir = Path.Combine(steamRoot, "config", "depotcache");
         var writtenFiles = new List<string>();
         var backedUpFiles = new List<string>();
         string? backupSessionDir = null;
 
         try
         {
+            EmitLog($"Starting load pipeline for {game.Title} (AppID {game.AppId})...");
             // Step 1: Resolve Steam environment
             stepProgress.Report(new InstallStepProgress
             {
@@ -65,6 +71,8 @@ public sealed class SteamInstallerService
 
             Directory.CreateDirectory(stPluginDir);
             Directory.CreateDirectory(depotCacheDir);
+            EmitLog($"Target Lua dir: {stPluginDir}");
+            EmitLog($"Target Manifest dir: {depotCacheDir}");
 
             stepProgress.Report(new InstallStepProgress
             {
@@ -85,6 +93,7 @@ public sealed class SteamInstallerService
 
             var detailProgress = new Progress<string>(msg =>
             {
+                EmitLog(msg);
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 1,
@@ -99,6 +108,7 @@ public sealed class SteamInstallerService
 
             if (bundle is null || bundle.Files.Count == 0)
             {
+                EmitLog($"ERROR: {downloadErr ?? "No artifacts available."}");
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 1,
@@ -110,6 +120,7 @@ public sealed class SteamInstallerService
                 return FailResult(game, downloadErr ?? $"Could not download artifacts for AppID {game.AppId}.", steamRoot);
             }
 
+            EmitLog($"Acquired {bundle.Files.Count} file(s) from {bundle.SourceSummary}");
             stepProgress.Report(new InstallStepProgress
             {
                 StepIndex = 1,
@@ -130,6 +141,7 @@ public sealed class SteamInstallerService
             foreach (var file in bundle.Files)
             {
                 var check = ArtifactValidator.Validate(file.FileName, file.Content);
+                EmitLog($"Validate {file.FileName} ({file.Content.Length} B): {check.Reason}");
                 if (!check.IsValid)
                 {
                     stepProgress.Report(new InstallStepProgress
@@ -146,6 +158,7 @@ public sealed class SteamInstallerService
             if (!bundle.Files.Any(f => f.Kind == ArtifactKind.Lua))
             {
                 var msg = $"Bundle for AppID {game.AppId} is missing a valid .lua file.";
+                EmitLog($"ERROR: {msg}");
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 2,
@@ -183,8 +196,12 @@ public sealed class SteamInstallerService
                 {
                     backupSessionDir = candidateSessionDir;
                     backedUpFiles.Add(backedUp);
+                    EmitLog($"Backed up {targetPath} -> {backedUp}");
                 }
             }
+
+            if (backedUpFiles.Count == 0)
+                EmitLog("Backup step skipped (no existing target files overwritten).");
 
             stepProgress.Report(new InstallStepProgress
             {
@@ -205,6 +222,8 @@ public sealed class SteamInstallerService
                 Detail = "Writing Lua and manifests to Steam directories..."
             });
 
+            var mirrorConfigDepot = Directory.Exists(configDepotCacheDir);
+
             foreach (var (file, targetPath, _) in targets)
             {
                 ct.ThrowIfCancellationRequested();
@@ -220,9 +239,19 @@ public sealed class SteamInstallerService
                 _logger.FileWrite(targetPath, bytesToWrite.Length,
                     backedUpFiles.FirstOrDefault(b => Path.GetFileName(b).Equals(Path.GetFileName(targetPath), StringComparison.OrdinalIgnoreCase)));
                 writtenFiles.Add(targetPath);
+                EmitLog($"Wrote {targetPath} ({bytesToWrite.Length:N0} bytes)");
+
+                if (file.Kind == ArtifactKind.Manifest && mirrorConfigDepot)
+                {
+                    var mirrorPath = Path.Combine(configDepotCacheDir, file.FileName);
+                    File.WriteAllBytes(mirrorPath, bytesToWrite);
+                    writtenFiles.Add(mirrorPath);
+                    EmitLog($"Mirrored manifest -> {mirrorPath}");
+                }
             }
 
             RecordInstalledIndex(game, bundle.SourceSummary, writtenFiles);
+            EmitLog($"Completed Steam registration for AppID {game.AppId}.");
 
             var steamRunning = IsSteamProcessRunning();
             var loaderPresent = ConfigService.IsSteamToolsLoaderPresent(steamRoot);
@@ -259,23 +288,27 @@ public sealed class SteamInstallerService
         }
         catch (OperationCanceledException)
         {
+            EmitLog("Cancelled by user.");
             _logger.Warn("INSTALL", $"Cancelled AppID={game.AppId}");
             return FailResult(game, "Installation cancelled.", steamRoot);
         }
         catch (UnauthorizedAccessException ex)
         {
             var msg = $"Permission denied writing to Steam directory ({ex.Message}). Run as Administrator or check folder permissions.";
+            EmitLog($"ERROR: {msg}");
             _logger.Error("INSTALL", msg);
             return FailResult(game, msg, steamRoot);
         }
         catch (IOException ex)
         {
             var msg = $"File I/O error ({ex.Message}). If Steam is locking a file, close Steam and retry.";
+            EmitLog($"ERROR: {msg}");
             _logger.Error("INSTALL", msg);
             return FailResult(game, msg, steamRoot);
         }
         catch (Exception ex)
         {
+            EmitLog($"ERROR: {ex.Message}");
             _logger.Error("INSTALL", $"Failed AppID={game.AppId}: {ex.Message}");
             return FailResult(game, ex.Message, steamRoot);
         }
@@ -288,11 +321,16 @@ public sealed class SteamInstallerService
     public async Task<InstallResult> UnloadAsync(
         GameResult game,
         IProgress<InstallStepProgress> stepProgress,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<string>? logProgress = null)
     {
+        void EmitLog(string msg) =>
+            logProgress?.Report($"[{DateTime.Now:HH:mm:ss.fff}] {msg}");
+
         var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
         var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
         var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
+        var configDepotCacheDir = Path.Combine(steamRoot, "config", "depotcache");
         var luaPath = Path.Combine(stPluginDir, $"{game.AppId}.lua");
         var backedUpFiles = new List<string>();
         var removedFiles = new List<string>();
@@ -300,6 +338,7 @@ public sealed class SteamInstallerService
 
         try
         {
+            EmitLog($"Starting unload for {game.Title} (AppID {game.AppId})...");
             stepProgress.Report(new InstallStepProgress
             {
                 StepIndex = 0,
@@ -310,6 +349,7 @@ public sealed class SteamInstallerService
 
             if (!File.Exists(luaPath))
             {
+                EmitLog($"Not found: {luaPath}");
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 0,
@@ -322,6 +362,7 @@ public sealed class SteamInstallerService
 
             var luaText = await File.ReadAllTextAsync(luaPath, ct).ConfigureAwait(false);
             var candidateManifests = ParseManifestFilenames(luaText);
+            EmitLog($"Found {luaPath} referencing {candidateManifests.Count} manifest(s).");
 
             // Preserve manifests still referenced by any other loaded .lua file (e.g. shared redistributables).
             var sharedManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -360,22 +401,32 @@ public sealed class SteamInstallerService
             {
                 backupSessionDir = sessionDir;
                 backedUpFiles.Add(luaBackup);
+                EmitLog($"Backed up {luaPath} -> {luaBackup}");
             }
 
             var manifestsToDelete = new List<string>();
             foreach (var mf in candidateManifests)
             {
-                if (sharedManifests.Contains(mf)) continue;
-                var mfPath = Path.Combine(depotCacheDir, mf);
-                if (!File.Exists(mfPath)) continue;
-
-                var mfBackup = _backups.BackupIfExists(mfPath, sessionDir, "depotcache");
-                if (mfBackup is not null)
+                if (sharedManifests.Contains(mf))
                 {
-                    backupSessionDir = sessionDir;
-                    backedUpFiles.Add(mfBackup);
+                    EmitLog($"Preserved shared manifest {mf}");
+                    continue;
                 }
-                manifestsToDelete.Add(mfPath);
+
+                foreach (var dir in new[] { depotCacheDir, configDepotCacheDir })
+                {
+                    var mfPath = Path.Combine(dir, mf);
+                    if (!File.Exists(mfPath)) continue;
+
+                    var mfBackup = _backups.BackupIfExists(mfPath, sessionDir, "depotcache");
+                    if (mfBackup is not null)
+                    {
+                        backupSessionDir = sessionDir;
+                        backedUpFiles.Add(mfBackup);
+                        EmitLog($"Backed up {mfPath} -> {mfBackup}");
+                    }
+                    manifestsToDelete.Add(mfPath);
+                }
             }
 
             stepProgress.Report(new InstallStepProgress
@@ -396,6 +447,7 @@ public sealed class SteamInstallerService
 
             File.Delete(luaPath);
             removedFiles.Add(luaPath);
+            EmitLog($"Removed {luaPath}");
             _logger.Info("UNLOAD", $"Removed {luaPath}");
 
             foreach (var mfPath in manifestsToDelete)
@@ -403,10 +455,12 @@ public sealed class SteamInstallerService
                 ct.ThrowIfCancellationRequested();
                 File.Delete(mfPath);
                 removedFiles.Add(mfPath);
+                EmitLog($"Removed {mfPath}");
                 _logger.Info("UNLOAD", $"Removed unshared manifest {mfPath}");
             }
 
             RemoveFromInstalledIndex(game.AppId);
+            EmitLog($"Unload completed for AppID {game.AppId}.");
 
             stepProgress.Report(new InstallStepProgress
             {
@@ -436,6 +490,7 @@ public sealed class SteamInstallerService
         }
         catch (Exception ex)
         {
+            EmitLog($"ERROR: {ex.Message}");
             _logger.Error("UNLOAD", $"Failed unloading AppID={game.AppId}: {ex.Message}");
             return FailResult(game, ex.Message, steamRoot);
         }

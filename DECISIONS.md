@@ -2,30 +2,24 @@
 
 This document records every assumption and pragmatic technical choice made while building **STLoader**.
 
-## 1. Stack Selection: C# .NET 8 + WPF
-- Chose **C# .NET 8 + WPF (`net8.0-windows`)** over Tauri + React to keep the portable Windows desktop deliverable self-contained with native Windows Registry integration, zero WebView2 runtime dependency surprises, direct `SocketsHttpHandler` control, and fast single-file publishing.
-- Built a custom multi-resolution (`16`, `32`, `48`, `256`) geometric `.ico` (`src/STLoader/Assets/app.ico`) matching the dark `1px`-bordered file-manager palette instead of a stylized/AI-generated graphic.
+## 1. Stack Selection, Icon & Theme Engine
+- Chose **C# .NET 8 + WPF (`net8.0-windows`)** for native Windows Registry integration, self-contained single-file portability, and low-overhead desktop rendering.
+- **Utilitarian Icon**: Multi-resolution (`16`, `32`, `48`, `256`) geometric `.ico` (`src/STLoader/Assets/app.ico`).
+- **Theme & Wavy Background**: Defaults to `SystemDefault` (`AppsUseLightTheme` Windows registry key), with manual `Dark` (`#0D0D0D` base, `#FFFFFF` text, `#00FF85` / `#1E90FF` / `#FF0099` accents) and `Light` (`#F4F7FB` base, icy-blue translucent Bezier wave ribbons). All dropdowns (`ComboBox` + `Popup`) use custom `ControlTemplate` resources so the Sort and Settings menus always match the active theme.
 
-## 2. Target Directory Mapping, Load & Unload
-- SteamTools (`hid.dll`) reads app scripts from `<SteamPath>\config\stplug-in\<AppID>.lua` and depot manifests from `<SteamPath>\depotcache\<DepotID>_<ManifestID>.manifest`.
-- **Load**: Writes `<AppID>.lua` to `<SteamPath>\config\stplug-in\` (verifying `addappid(<AppID>)` is present) and `*.manifest` to `<SteamPath>\depotcache\`. Any `.acf` file included in a community ZIP is routed to `<SteamPath>\steamapps\`, while synthetic `appmanifest_<AppID>.acf` files are deliberately **not** fabricated so Steam does not falsely mark un-downloaded game files as installed.
-- **Unload**: Backs up `<AppID>.lua` and any unshared `<DepotID>_<ManifestID>.manifest` files to `backups/YYYYMMDD-HHMMSS/` before removing them. Manifests referenced by any other loaded `.lua` file in `config\stplug-in\` are preserved so shared redistributables are never broken.
-- **No forced Steam process kill**: STLoader reports whether `steam.exe` is running rather than forcefully killing it.
+## 2. First-Load Prerequisites & Launch Reliability
+- **Prerequisite Check**: On first launch (`PrerequisitesChecked == false`), `PrerequisiteService` checks system `.NET 8.0 Desktop Runtime (x64)`, `Steam Client`, `SteamTools (hid.dll / config\stplug-in)`, and `Edge WebView2 Runtime`. When any prerequisite is missing, `PrerequisiteDialog` prompts the user to open official download pages or close the app (or re-check / ignore).
+- **Read-only Startup Safety**: `ConfigService`, `CacheService`, and `MainWindow` (for `WebView2` `UserDataFolder`) automatically fall back to `%LocalAppData%\STLoader` if `AppContext.BaseDirectory` is not writable, preventing silent launch failures when the portable exe is placed in protected directories.
 
-## 3. Search Sources, Sorting, Metadata & Trailers
-- **Local cache first**: Queries match `cache/search/<hash>.json` and `cache/catalog.json` before hitting remote endpoints.
-- **Remote sources**: Steam Store Search JSON, `steamtools.site/search`, SteamDB HTML parser (treating Cloudflare `HTTP 403` as non-fatal), Steam `appdetails`, and Steam `featuredcategories` for empty-query `Top` / `Newest` / `Random` browsing.
-- **Sorting**: Supports `Relevance` (Exact AppID > Exact Title > Prefix > Substring > Fuzzy), `Top` (recommendations count, Metacritic score, store rank), `Newest` (parsed release date descending, AppID fallback), and `Random` (Fisher-Yates shuffle).
-- **Trailers**: `MetadataService` extracts `mp4` (if present) or `hls_h264` `.m3u8` stream URLs and thumbnails from Steam `appdetails` `movies`. Inline playback uses WPF `MediaElement` (muted by default) with a `Browser` fallback button if a host lacks codecs for HLS streams.
+## 3. Media Playback, Artwork Fallback & Artifact Completeness
+- **Inline Steam-like Trailer & Screenshot Carousel**: Steam `appdetails` serves HLS v7 `.m3u8` master playlists (`hls_264_master.m3u8`) with separate video/audio streams that WPF `MediaElement` cannot decode. STLoader embeds `hls.min.js` as a resource and drives `Microsoft.Web.WebView2` for inline video playback alongside native screenshot viewing and a browser fallback button.
+- **Poster Fallback**: Newer Steam apps use hashed asset paths (`header_alt_assets_*.jpg`) rather than legacy `library_600x900.jpg`. `PosterService` falls back cleanly to `HeaderImageUrl`, `header.jpg`, and `StoreTinyImageUrl` before showing the neutral title placeholder.
+- **Missing Manifest Completion**: When a ZIP/Lua mirror provides `<AppID>.lua` containing `setManifestid(...)` without bundling `.manifest` files, `ArtifactService` automatically fetches the missing `{depotId}_{manifestId}.manifest` files from `ManifestHub` and writes them to `<SteamPath>\depotcache\` (and mirrors to `<SteamPath>\config\depotcache\` if that folder exists).
 
-## 4. Artifact Sources & Validation
-- **ManifestHub primary (`steamtoolsapp/ManifestHub`)**: Queries `git/trees/{appId}` and falls back to raw `{appId}.lua` + `setManifestid` parsing if GitHub REST API is rate-limited.
-- **Mirror fallbacks**: `Skyapi`, `SushiTools`, `SteamAutoCracks/ManifestHub`, and `steamtools.site/download`.
-- **Validation**: `ArtifactValidator` rejects empty payloads, unsupported extensions, HTML/JSON error pages, invalid ZIP headers, Lua files lacking SteamTools directives, and `.manifest` files lacking Steam manifest magic (`0x71F617D0` or `0x16349781`).
+## 4. Target Directory Mapping, Load & Unload
+- **Load**: Writes `<AppID>.lua` to `<SteamPath>\config\stplug-in\<AppID>.lua` (ensuring `addappid(<AppID>)`) and `*.manifest` to `<SteamPath>\depotcache\`. Streams timestamped live lines into the Confirm panel's **Processing Log**.
+- **Unload**: Backs up `<AppID>.lua` and unshared `<DepotID>_<ManifestID>.manifest` files to `backups/YYYYMMDD-HHMMSS/` before deleting them, preserving manifests referenced by other loaded `.lua` scripts.
 
-## 5. History & Optional Cloud Save / Achievement Sync
-- **History**: `HistoryService` persists the 60 most recently viewed, loaded, or unloaded games in `cache/history.json`.
-- **Cloud Sync**: Instead of embedding OAuth client secrets in a public repository, `CloudSaveService` auto-detects local cloud-synced folders (OneDrive, Google Drive Desktop, Dropbox, iCloud Drive), accepts any custom folder, and supports an optional `rclone` remote. Snapshots package `<SteamPath>\userdata\<steam3Id>\<appId>\` saves, `<SteamPath>\appcache\stats\*_<appId>.bin` achievement/stat binaries, and optional `<appId>.lua` scripts into timestamped ZIP archives, and restore them safely after backing up any existing local files.
-
-## 6. UI & Interaction Choices
-- **Single-accent dark theme**: Uses neutral dark surfaces (`#0D1015`–`#181D27`), `1px` borders (`#28303E`), `Segoe UI` `12px`/`13px` base typography, zero emojis, zero shadows, and `#2D7FF9` reserved for the primary action, active selection border, and progress indicators.
+## 5. History, Settings, Auto-Update & Cloud Save/Achievement Sync
+- **Settings Tab**: Centralizes Theme (`SystemDefault`/`Dark`/`Light`), Auto-Update check from GitHub (`AutoUpdateFromRepo`, **off by default**), Cloud Save & Achievement Auto-Sync (`AutoBackupSavesToCloud` + guided setup instructions), paths, and prerequisite re-check.
+- **Loaded Per-Game Toggles**: `Loaded` view cards store per-AppID `SyncSaves`, `SyncAchievements`, and `SyncFiles` rules in `config.json` (`CloudBackup.PerAppRules`) without embedding OAuth credentials.

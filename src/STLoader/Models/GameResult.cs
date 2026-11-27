@@ -21,7 +21,27 @@ public enum ViewTabMode
 {
     Search = 0,
     History = 1,
-    Loaded = 2
+    Loaded = 2,
+    Settings = 3
+}
+
+public enum MediaItemKind
+{
+    Video = 0,
+    Screenshot = 1
+}
+
+/// <summary>
+/// A video trailer or screenshot entry for Steam-style media carousel preview.
+/// </summary>
+public sealed class GameMediaItem
+{
+    public MediaItemKind Kind { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string ThumbnailUrl { get; set; } = string.Empty;
+    public string MediaUrl { get; set; } = string.Empty;
+    public bool IsVideo => Kind == MediaItemKind.Video;
+    public string BadgeText => IsVideo ? "VIDEO" : "IMG";
 }
 
 /// <summary>
@@ -34,6 +54,8 @@ public sealed class GameResult
     public string NormalizedTitle { get; set; } = string.Empty;
     public string PosterUrl { get; set; } = string.Empty;
     public string? FallbackPosterUrl { get; set; }
+    public string? StoreTinyImageUrl { get; set; }
+    public string? HeaderImageUrl { get; set; }
     public bool? HasLua { get; set; }
     public bool? HasManifest { get; set; }
     public bool IsInstalledInSteam { get; set; }
@@ -47,6 +69,7 @@ public sealed class GameResult
     public string? TrailerUrl { get; set; }
     public string? TrailerThumbnailUrl { get; set; }
     public string? TrailerTitle { get; set; }
+    public List<GameMediaItem> MediaItems { get; set; } = [];
     public List<string> Sources { get; set; } = [];
     public DateTimeOffset CachedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
@@ -64,12 +87,13 @@ public sealed class ArtifactAvailability
 }
 
 /// <summary>
-/// Cached Steam Store metadata (release date, review/metacritic metrics, and trailer stream).
+/// Cached Steam Store metadata (release date, review/metacritic metrics, header image, trailers, and screenshots).
 /// </summary>
 public sealed class GameMetadata
 {
     public int AppId { get; set; }
     public string? Title { get; set; }
+    public string? HeaderImageUrl { get; set; }
     public string? ReleaseDateText { get; set; }
     public DateTimeOffset? ReleaseDateUtc { get; set; }
     public int RecommendationsCount { get; set; }
@@ -77,5 +101,6 @@ public sealed class GameMetadata
     public string? TrailerUrl { get; set; }
     public string? TrailerThumbnailUrl { get; set; }
     public string? TrailerTitle { get; set; }
+    public List<GameMediaItem> MediaItems { get; set; } = [];
     public DateTimeOffset FetchedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }

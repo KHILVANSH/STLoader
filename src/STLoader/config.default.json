@@ -4,6 +4,10 @@
   "CacheDir": "cache",
   "BackupDir": "backups",
   "LogDir": "logs",
+  "Theme": "SystemDefault",
+  "AutoUpdateFromRepo": false,
+  "UpdateRepo": "KHILVANSH/STLoader",
+  "PrerequisitesChecked": false,
   "ConnectTimeoutSeconds": 5,
   "RequestTimeoutSeconds": 12,
   "MaxRetries": 2,
@@ -32,11 +36,13 @@
     ]
   },
   "CloudBackup": {
+    "AutoBackupSavesToCloud": false,
     "Provider": "Auto",
     "SyncFolder": "",
     "RcloneRemote": "",
     "IncludeSaves": true,
     "IncludeAchievements": true,
-    "IncludeLuaScript": true
+    "IncludeLuaScript": true,
+    "PerAppRules": {}
   }
 }
