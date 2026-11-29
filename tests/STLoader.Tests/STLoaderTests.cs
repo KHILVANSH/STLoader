@@ -827,6 +827,22 @@ public sealed class STLoaderTests : IDisposable
         Assert.Equal(339800, outcome.Results[0].AppId);
     }
 
+    [Fact]
+    public void CrashLogService_WritesSanitizedStandaloneCrashLogAndAppendsDailyLog()
+    {
+        var cfg = new ConfigService(Path.Combine(_tempDir, "config.json"));
+        cfg.LoadOrCreate();
+
+        var ex = new InvalidOperationException(@"Failure reading C:\Users\realperson\Desktop\secret.lua");
+        var artifact = CrashLogService.WriteCrashReport(ex, "UI", cfg);
+
+        Assert.True(File.Exists(artifact.FilePath));
+        Assert.Contains("crashlogs", artifact.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"C:\Users\<USER>\Desktop\secret.lua", artifact.SanitizedReport);
+        Assert.DoesNotContain("realperson", artifact.SanitizedReport);
+        Assert.Contains("InvalidOperationException", artifact.SanitizedReport);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

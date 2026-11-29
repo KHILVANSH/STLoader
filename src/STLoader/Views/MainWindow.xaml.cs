@@ -163,9 +163,21 @@ public partial class MainWindow : Window
 
     private void ProcessingLogs_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (ProcessingLogsBox.Items.Count > 0)
+        if (ProcessingLogsScroll.IsVisible)
         {
-            ProcessingLogsBox.ScrollIntoView(ProcessingLogsBox.Items[^1]);
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    try
+                    {
+                        ProcessingLogsScroll.ScrollToEnd();
+                    }
+                    catch
+                    {
+                        // Ignore layout timing glitches during rapid unload/close.
+                    }
+                }));
         }
     }
 
@@ -559,6 +571,20 @@ public partial class MainWindow : Window
         var items = PrerequisiteService.CheckAll(_vm.SteamPathDisplay);
         var dlg = new PrerequisiteDialog(items, _vm.SteamPathDisplay) { Owner = this };
         dlg.ShowDialog();
+    }
+
+    private void OpenCrashLogsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dir = _vm.CrashLogDirDisplay;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+            _vm.StatusMessage = $"Crash logs directory: {dir}";
+        }
     }
 
     private void OpenReleasePage_Click(object sender, RoutedEventArgs e)

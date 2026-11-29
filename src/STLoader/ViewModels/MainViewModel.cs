@@ -319,6 +319,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string DownloadDirDisplay => _configService.ResolvePath(_config.DownloadDir);
     public string CacheDirDisplay => _configService.ResolvePath(_config.CacheDir);
     public string BackupDirDisplay => _configService.ResolvePath(_config.BackupDir);
+    public string CrashLogDirDisplay => CrashLogService.GetCrashLogDirectory(_configService);
     public string CurrentVersionDisplay => UpdateService.GetCurrentVersionString();
 
     public ThemePreference SelectedTheme
@@ -1617,11 +1618,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         });
 
-        var logProgress = new Progress<string>(line =>
-        {
-            ProcessingLogs.Add(line);
-            OnPropertyChanged(nameof(HasProcessingLogs));
-        });
+        var logProgress = new Progress<string>(line => AppendProcessingLog(line));
 
         try
         {
@@ -1642,9 +1639,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
                 if (AutoBackupSavesToCloud && !string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()))
                 {
-                    ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Auto-syncing saves/achievements to cloud...");
+                    AppendProcessingLog($"[{DateTime.Now:HH:mm:ss.fff}] Auto-syncing saves/achievements to cloud...");
                     var syncReport = await _cloudSync.BackupAppAsync(target.AppId, target.Title, ct);
-                    ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Cloud sync: {syncReport.Summary}");
+                    AppendProcessingLog($"[{DateTime.Now:HH:mm:ss.fff}] Cloud sync: {syncReport.Summary}");
                 }
             }
             else
@@ -1655,7 +1652,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("INSTALL", $"Unhandled install failure: {ex.Message}");
-            ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
+            AppendProcessingLog($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
             InstallResult = new InstallResult
             {
                 Succeeded = false,
@@ -1702,17 +1699,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         });
 
-        var logProgress = new Progress<string>(line =>
-        {
-            ProcessingLogs.Add(line);
-            OnPropertyChanged(nameof(HasProcessingLogs));
-        });
+        var logProgress = new Progress<string>(line => AppendProcessingLog(line));
 
         try
         {
             if (AutoBackupSavesToCloud && !string.IsNullOrWhiteSpace(EffectiveCloudRootDisplayOnly()))
             {
-                ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] Auto-backing up saves/achievements before unload...");
+                AppendProcessingLog($"[{DateTime.Now:HH:mm:ss.fff}] Auto-backing up saves/achievements before unload...");
                 await _cloudSync.BackupAppAsync(target.AppId, target.Title, ct);
             }
 
@@ -1737,7 +1730,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             _logger.Error("UNLOAD", $"Unhandled unload failure: {ex.Message}");
-            ProcessingLogs.Add($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
+            AppendProcessingLog($"[{DateTime.Now:HH:mm:ss.fff}] FATAL: {ex.Message}");
             InstallResult = new InstallResult
             {
                 Succeeded = false,
@@ -1752,6 +1745,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             IsInstalling = false;
         }
+    }
+
+    private void AppendProcessingLog(string line)
+    {
+        var disp = Application.Current?.Dispatcher;
+        if (disp is not null && !disp.CheckAccess())
+        {
+            _ = disp.InvokeAsync(() => AppendProcessingLog(line));
+            return;
+        }
+
+        ProcessingLogs.Add(line);
+        OnPropertyChanged(nameof(HasProcessingLogs));
     }
 
     private async Task ExecuteCloudBackupAsync(GameItemViewModel? item = null)

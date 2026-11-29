@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using STLoader.Services;
@@ -8,9 +7,15 @@ namespace STLoader;
 
 public partial class App : Application
 {
+    private int _crashDialogOpen;
+    private long _lastCrashShownTick;
+
     private void Application_Startup(object sender, StartupEventArgs e)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+        TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
 
         var configSvc = new ConfigService();
         var config = configSvc.LoadOrCreate();
@@ -40,26 +45,52 @@ public partial class App : Application
         main.Show();
     }
 
+    private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception ex)
+            CrashLogService.WriteCrashReport(ex, "AppDomain");
+    }
+
+    private void TaskScheduler_UnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        CrashLogService.WriteCrashReport(e.Exception, "UnobservedTask");
+        e.SetObserved();
+    }
+
     private void Application_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        e.Handled = true;
+        var artifact = CrashLogService.WriteCrashReport(e.Exception, "UI");
+
+        // Guard against cascaded UI/render exception storms opening dozens of dialogs at once.
+        var now = Environment.TickCount64;
+        if (Interlocked.CompareExchange(ref _crashDialogOpen, 1, 0) != 0)
+            return;
+
+        if (now - _lastCrashShownTick < 1500)
+        {
+            Interlocked.Exchange(ref _crashDialogOpen, 0);
+            return;
+        }
+
         try
         {
-            var cfg = new ConfigService();
-            var logPath = Path.Combine(cfg.ResolvePath("logs"), $"stloader-{DateTime.Now:yyyyMMdd}.log");
-            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-            File.AppendAllText(logPath,
-                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [FATAL] [UI] {e.Exception}{Environment.NewLine}");
+            _lastCrashShownTick = now;
+            var dlg = new CrashReportDialog(artifact);
+            if (MainWindow is { IsVisible: true })
+                dlg.Owner = MainWindow;
+            dlg.ShowDialog();
+
+            if (dlg.ShouldExitApp)
+                Shutdown(1);
         }
         catch
         {
-            // Ignore logging failures during crash handling.
+            // Fallback only if dialog creation itself fails.
         }
-
-        MessageBox.Show(
-            $"STLoader encountered an error:\n\n{e.Exception.Message}",
-            "STLoader",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
-        e.Handled = true;
+        finally
+        {
+            Interlocked.Exchange(ref _crashDialogOpen, 0);
+        }
     }
 }

@@ -977,35 +977,23 @@
                                     Visibility="{Binding HasProcessingLogs, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
                                     <TextBlock Text="PROCESSING LOG" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
-                                    <ListBox x:Name="ProcessingLogsBox"
-                                             ItemsSource="{Binding ProcessingLogs}"
-                                             MaxHeight="135"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
-                                        <ListBox.ItemContainerStyle>
-                                            <Style TargetType="ListBoxItem">
-                                                <Setter Property="Padding" Value="0,1"/>
-                                                <Setter Property="Focusable" Value="False"/>
-                                                <Setter Property="Template">
-                                                    <Setter.Value>
-                                                        <ControlTemplate TargetType="ListBoxItem">
-                                                            <ContentPresenter/>
-                                                        </ControlTemplate>
-                                                    </Setter.Value>
-                                                </Setter>
-                                            </Style>
-                                        </ListBox.ItemContainerStyle>
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding}"
-                                                           FontFamily="Consolas"
-                                                           FontSize="10.5"
-                                                           Foreground="{DynamicResource TextSecondary}"
-                                                           TextWrapping="Wrap"/>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
+                                    <ScrollViewer x:Name="ProcessingLogsScroll"
+                                                  MaxHeight="135"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding ProcessingLogs}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}"
+                                                               FontFamily="Consolas"
+                                                               FontSize="10.5"
+                                                               Foreground="{DynamicResource TextSecondary}"
+                                                               TextWrapping="Wrap"
+                                                               Margin="0,1"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                 </StackPanel>
                             </Border>
 
@@ -1318,9 +1306,13 @@
                             <TextBlock Text="{Binding DownloadDirDisplay, StringFormat='Download Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                             <TextBlock Text="{Binding CacheDirDisplay, StringFormat='Cache Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                             <TextBlock Text="{Binding BackupDirDisplay, StringFormat='Backup Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding CrashLogDirDisplay, StringFormat='Crash Logs Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                             <TextBlock Text="{Binding LogPathDisplay, StringFormat='Log File: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,10"/>
 
-                            <Button Content="Check Prerequisites" Style="{StaticResource ToolButton}" HorizontalAlignment="Left" Click="OpenPrerequisites_Click"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Check Prerequisites" Style="{StaticResource ToolButton}" Margin="0,0,8,0" Click="OpenPrerequisites_Click"/>
+                                <Button Content="Open Crash Logs Folder" Style="{StaticResource ToolButton}" Click="OpenCrashLogsFolder_Click"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

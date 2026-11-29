@@ -11,12 +11,32 @@ public partial class FeedbackDialog : Window
     private readonly FeedbackService _feedback;
     private readonly AppConfig _config;
 
-    public FeedbackDialog(FeedbackService feedback, AppConfig config)
+    public FeedbackDialog(
+        FeedbackService feedback,
+        AppConfig config,
+        string initialKind = "feature",
+        string? initialTitle = null,
+        string? initialDetails = null)
     {
         InitializeComponent();
         ThemeService.HookTitleBarOnSourceInitialized(this);
         _feedback = feedback;
         _config = config;
+
+        for (var i = 0; i < KindCombo.Items.Count; i++)
+        {
+            if (KindCombo.Items[i] is ComboBoxItem cbi &&
+                string.Equals(cbi.Tag as string, initialKind, StringComparison.OrdinalIgnoreCase))
+            {
+                KindCombo.SelectedIndex = i;
+                break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(initialTitle))
+            TitleBox.Text = initialTitle;
+        if (!string.IsNullOrWhiteSpace(initialDetails))
+            DetailsBox.Text = initialDetails;
     }
 
     private async void Submit_Click(object sender, RoutedEventArgs e)
