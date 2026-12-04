@@ -48,3 +48,8 @@
 
 ## Completed: P8 — Docs & Release
 - Updated `README.md` with feature matrix, Documents tree layout, requirements, build steps, controls, and troubleshooting; created `CHANGELOG.md`; bumped `STLoader.csproj` to `v1.5.0`.
+
+## Completed: Hotfix & Silent In-App / File-Patch Updater (v1.5.1)
+- **Startup Crash Fix**: Fixed `InvalidOperationException` on read-only `MainViewModel.IsSettingsGeneral..IsSettingsAbout` (`TwoWay` bindings) + assembly-qualified pack URI on `MainWindow.xaml` `Icon`.
+- **Silent Updater**: Added `UpdateService.SyncConfigFilesAsync` (no-restart config/source sync) and `UpdateService.ApplySilentUpdateAsync` (file-only `STLoader-patch.zip` when unpacked `STLoader.dll` exists; silent PE-validated `STLoader.exe` background swap when single-file), wired to `Update App Now` & `Sync Config Files` buttons in Settings & Toast (no browser popups or installers).
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed** (including live STA `MainWindow.Show()` + Dark/Light layout + TwoWay binding test, `SyncConfigFilesAsync`, and `ApplySilentUpdateAsync` file-patch & single-file tests).

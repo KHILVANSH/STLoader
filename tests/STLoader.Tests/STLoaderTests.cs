@@ -1132,6 +1132,190 @@ public sealed class STLoaderTests : IDisposable
         Assert.True(File.Exists(Path.Combine(pluginDir, "1091500.lua")));
     }
 
+    [Fact]
+    public void MainWindow_RendersAndAttachesTwoWayBindingsWithoutDispatcherErrors()
+    {
+        Exception? threadEx = null;
+        Exception? dispatcherEx = null;
+
+        var t = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            void OnUnhandled(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+            {
+                dispatcherEx = e.Exception;
+                e.Handled = true;
+            }
+
+            disp.UnhandledException += OnUnhandled;
+            STLoader.Views.MainWindow? win = null;
+            try
+            {
+                if (System.Windows.Application.Current is null)
+                {
+                    var app = new STLoader.App
+                    {
+                        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
+                    };
+                    System.Windows.Application.LoadComponent(app, new Uri("/STLoader;component/App.xaml", UriKind.Relative));
+                }
+
+                ThemeService.ApplyTheme(ThemePreference.Dark);
+                win = new STLoader.Views.MainWindow
+                {
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Width = 900,
+                    Height = 600
+                };
+                win.Show();
+
+                // Pump layout & data-binding passes to exercise every TwoWay/OneWay binding including IsSettings*.
+                disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+
+                if (win.DataContext is STLoader.ViewModels.MainViewModel vm)
+                {
+                    vm.IsSettingsRepair = true;
+                    Assert.Equal("Repair", vm.SelectedSettingsSection);
+                    Assert.True(vm.IsSettingsRepair);
+
+                    vm.IsSettingsNetwork = true;
+                    Assert.Equal("Network", vm.SelectedSettingsSection);
+                    Assert.True(vm.IsSettingsNetwork);
+
+                    vm.IsSettingsGeneral = true;
+                    Assert.Equal("General", vm.SelectedSettingsSection);
+                    Assert.True(vm.IsSettingsGeneral);
+                }
+
+                ThemeService.ApplyTheme(ThemePreference.Light);
+                disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                try { win?.Close(); } catch { }
+                disp.UnhandledException -= OnUnhandled;
+                try { disp.InvokeShutdown(); } catch { }
+            }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+
+        Assert.Null(threadEx);
+        Assert.Null(dispatcherEx);
+    }
+
+    [Fact]
+    public async Task UpdateService_SyncConfigFilesAsync_UpdatesSourceUrlsWithoutRestart()
+    {
+        var cfgPath = Path.Combine(_tempDir, "config.json");
+        var cfgSvc = new ConfigService(cfgPath);
+        var cfg = new AppConfig
+        {
+            UpdateRepo = "testowner/testrepo",
+            SourceUrls = new SourceUrlConfig { ManifestHubRawBase = "https://old.invalid/{appId}/" }
+        };
+
+        var remoteJson = """
+            {
+              "SourceUrls": {
+                "ManifestHubRawBase": "https://new-mirror.invalid/{appId}/",
+                "SteamApiAppList": "https://api.steampowered.com/ISteamApps/GetAppList/v2/"
+              }
+            }
+            """;
+
+        var handler = new StubHandler(req =>
+        {
+            if (req.RequestUri!.ToString().Contains("config.default.json"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(remoteJson) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_upd_cfg"));
+        using var http = new ResilientHttpClient(cfg, logger, handler);
+        var updater = new UpdateService(cfg, http, logger);
+
+        var (ok, msg) = await updater.SyncConfigFilesAsync(cfgSvc);
+        Assert.True(ok, msg);
+        Assert.Equal("https://new-mirror.invalid/{appId}/", cfg.SourceUrls.ManifestHubRawBase);
+
+        var reloaded = cfgSvc.LoadOrCreate();
+        Assert.Equal("https://new-mirror.invalid/{appId}/", reloaded.SourceUrls.ManifestHubRawBase);
+    }
+
+    [Fact]
+    public async Task UpdateService_ApplySilentUpdateAsync_UsesFilePatchWhenUnpackedAndExeWhenSingleFile()
+    {
+        var patchZipPath = Path.Combine(_tempDir, "STLoader-patch.zip");
+        using (var archive = ZipFile.Open(patchZipPath, ZipArchiveMode.Create))
+        {
+            var dllEntry = archive.CreateEntry("STLoader.dll");
+            using (var w = new StreamWriter(dllEntry.Open())) w.Write("NEW_MANAGED_PAYLOAD_BYTES_" + new string('A', 256));
+
+            var cfgEntry = archive.CreateEntry("config.default.json");
+            using (var w = new StreamWriter(cfgEntry.Open())) w.Write("{\"VersionCheck\":\"1.5.1\"}");
+        }
+        var patchBytes = await File.ReadAllBytesAsync(patchZipPath);
+
+        var fakeExeBytes = new byte[120_000];
+        fakeExeBytes[0] = (byte)'M';
+        fakeExeBytes[1] = (byte)'Z';
+
+        var cfg = new AppConfig { UpdateRepo = "testowner/testrepo" };
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.EndsWith("STLoader-patch.zip"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(patchBytes) };
+            if (url.EndsWith("STLoader.exe"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fakeExeBytes) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_upd_apply"));
+        using var http = new ResilientHttpClient(cfg, logger, handler);
+        var updater = new UpdateService(cfg, http, logger);
+
+        var check = new UpdateCheckResult(
+            Succeeded: true,
+            UpdateAvailable: true,
+            CurrentVersion: "1.5.0",
+            LatestVersion: "v9.9.9",
+            ReleaseUrl: "https://github.com/testowner/testrepo/releases/tag/v9.9.9",
+            AssetDownloadUrl: "https://github.com/testowner/testrepo/releases/download/v9.9.9/STLoader.exe",
+            Message: "Update available: v9.9.9",
+            PatchZipDownloadUrl: "https://github.com/testowner/testrepo/releases/download/v9.9.9/STLoader-patch.zip");
+
+        // 1. Unpacked folder (has STLoader.dll) => prefers file-only STLoader-patch.zip.
+        var unpackedDir = Path.Combine(_tempDir, "unpacked_app");
+        Directory.CreateDirectory(unpackedDir);
+        await File.WriteAllTextAsync(Path.Combine(unpackedDir, "STLoader.dll"), "OLD_DLL");
+
+        var patchResult = await updater.ApplySilentUpdateAsync(check, launchUpdaterProcess: false, targetAppDirOverride: unpackedDir);
+        Assert.True(patchResult.Succeeded, patchResult.Message);
+        Assert.True(patchResult.UsedFilePatch);
+        Assert.StartsWith("NEW_MANAGED_PAYLOAD_BYTES", await File.ReadAllTextAsync(Path.Combine(unpackedDir, "STLoader.dll")));
+        Assert.True(File.Exists(Path.Combine(unpackedDir, "config.default.json")));
+
+        // 2. Single-file folder (no STLoader.dll) => uses silent binary download.
+        var singleDir = Path.Combine(_tempDir, "single_app");
+        Directory.CreateDirectory(singleDir);
+
+        var exeResult = await updater.ApplySilentUpdateAsync(check, launchUpdaterProcess: false, targetAppDirOverride: singleDir);
+        Assert.True(exeResult.Succeeded, exeResult.Message);
+        Assert.False(exeResult.UsedFilePatch);
+        var writtenExe = await File.ReadAllBytesAsync(Path.Combine(singleDir, "STLoader.exe"));
+        Assert.Equal((byte)'M', writtenExe[0]);
+        Assert.Equal((byte)'Z', writtenExe[1]);
+        Assert.Equal(120_000, writtenExe.Length);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

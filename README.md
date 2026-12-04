@@ -5,15 +5,16 @@
 [![Latest Release](https://img.shields.io/github/v/release/KHILVANSH/STLoader)](https://github.com/KHILVANSH/STLoader/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1E90FF)](https://github.com/KHILVANSH/STLoader/releases)
 
-## Download Portable Single-File Executable
+## Download & Auto-Update Options
 
-Download `STLoader.exe` directly from the [GitHub Releases](https://github.com/KHILVANSH/STLoader/releases/latest) page. No installer is required.
+- **Portable Single-File Executable (`STLoader.exe`)**: Self-contained `.NET 8` desktop binary from [GitHub Releases](https://github.com/KHILVANSH/STLoader/releases/latest) — no installer needed. Supports silent in-app self-update + restart (`Update App Now`).
+- **Unpacked File-Patch Bundle (`STLoader-files.zip`)**: Framework-dependent multi-file folder (`Requires .NET 8.0 Desktop Runtime x64`) that updates purely via tiny file patches (`STLoader-patch.zip`) in-app with no `.exe` download needed, plus live zero-restart config syncing (`Sync Config Files`).
 
 On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader\` (`cloud-saves\`, `achievements\`, `lua-scripts\`, `backups\`, `logs\`, `themes\`, `crashlogs\`, `cache\`) and idempotently migrates any legacy files placed next to the executable.
 
 ## Feature Matrix
 
-| Feature Area | Highlights in v1.5.0 |
+| Feature Area | Highlights in v1.5.1 |
 | --- | --- |
 | **Game Search & Sort** | Debounced lag-free search, **Relevance / Top / Newest / Random** (`RandomNumberGenerator` offset catalog sampling), local catalog + Steam Store / SteamDB / `steamtools.site` sources |
 | **25 Curated Categories** | Genre cards with preview banners & descriptions, **Load More** pagination, plus strict descriptor-verified 18+ NSFW categories (gated & off by default) |

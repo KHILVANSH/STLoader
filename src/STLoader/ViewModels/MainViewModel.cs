@@ -122,6 +122,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _updateStatusMessage = $"Auto-update check is off (installed: v{UpdateService.GetCurrentVersionString()}).";
     private UpdateCheckResult? _lastUpdateResult;
     private bool _isCheckingUpdates;
+    private bool _isUpdatingApp;
     private bool _isUpdateToastVisible;
     private string _lastNsfwPromptQuery = string.Empty;
     private bool _isRepairBusy;
@@ -181,7 +182,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         BackupCloudCommand = new RelayCommand(p => _ = ExecuteCloudBackupAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
         RestoreCloudCommand = new RelayCommand(p => _ = ExecuteCloudRestoreAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
         BackupAllLoadedCommand = new RelayCommand(_ => _ = ExecuteBackupAllLoadedAsync(), _ => !IsCloudBusy);
-        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => !IsCheckingUpdates);
+        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => !IsCheckingUpdates && !IsUpdatingApp);
+        UpdateAppCommand = new RelayCommand(_ => _ = ExecuteSilentUpdateAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
+        SyncConfigFilesCommand = new RelayCommand(_ => _ = ExecuteSyncConfigFilesAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
         PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
         NextMediaCommand = new RelayCommand(_ => StepMedia(1), _ => ConfirmGame?.MediaItems.Count > 1);
         SelectCategoryCommand = new RelayCommand(p => { if (p is CategoryItemViewModel cat) _ = ExecuteCategorySearchAsync(cat); });
@@ -241,6 +244,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand RestoreCloudCommand { get; }
     public RelayCommand BackupAllLoadedCommand { get; }
     public RelayCommand CheckUpdatesCommand { get; }
+    public RelayCommand UpdateAppCommand { get; }
+    public RelayCommand SyncConfigFilesCommand { get; }
     public RelayCommand PrevMediaCommand { get; }
     public RelayCommand NextMediaCommand { get; }
     public RelayCommand SelectCategoryCommand { get; }
@@ -424,14 +429,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsSettingsGeneral => SelectedSettingsSection == "General";
-    public bool IsSettingsAppearance => SelectedSettingsSection == "Appearance";
-    public bool IsSettingsPaths => SelectedSettingsSection == "Paths";
-    public bool IsSettingsInjection => SelectedSettingsSection == "Injection";
-    public bool IsSettingsRepair => SelectedSettingsSection == "Repair";
-    public bool IsSettingsNetwork => SelectedSettingsSection == "Network";
-    public bool IsSettingsAdvanced => SelectedSettingsSection == "Advanced";
-    public bool IsSettingsAbout => SelectedSettingsSection == "About";
+    public bool IsSettingsGeneral
+    {
+        get => SelectedSettingsSection == "General";
+        set { if (value) SelectedSettingsSection = "General"; }
+    }
+
+    public bool IsSettingsAppearance
+    {
+        get => SelectedSettingsSection == "Appearance";
+        set { if (value) SelectedSettingsSection = "Appearance"; }
+    }
+
+    public bool IsSettingsPaths
+    {
+        get => SelectedSettingsSection == "Paths";
+        set { if (value) SelectedSettingsSection = "Paths"; }
+    }
+
+    public bool IsSettingsInjection
+    {
+        get => SelectedSettingsSection == "Injection";
+        set { if (value) SelectedSettingsSection = "Injection"; }
+    }
+
+    public bool IsSettingsRepair
+    {
+        get => SelectedSettingsSection == "Repair";
+        set { if (value) SelectedSettingsSection = "Repair"; }
+    }
+
+    public bool IsSettingsNetwork
+    {
+        get => SelectedSettingsSection == "Network";
+        set { if (value) SelectedSettingsSection = "Network"; }
+    }
+
+    public bool IsSettingsAdvanced
+    {
+        get => SelectedSettingsSection == "Advanced";
+        set { if (value) SelectedSettingsSection = "Advanced"; }
+    }
+
+    public bool IsSettingsAbout
+    {
+        get => SelectedSettingsSection == "About";
+        set { if (value) SelectedSettingsSection = "About"; }
+    }
 
     public int SearchDebounceMs
     {
@@ -556,9 +600,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _isCheckingUpdates, value))
+            {
                 CheckUpdatesCommand.RaiseCanExecuteChanged();
+                UpdateAppCommand.RaiseCanExecuteChanged();
+                SyncConfigFilesCommand.RaiseCanExecuteChanged();
+            }
         }
     }
+
+    public bool IsUpdatingApp
+    {
+        get => _isUpdatingApp;
+        set
+        {
+            if (SetProperty(ref _isUpdatingApp, value))
+            {
+                CheckUpdatesCommand.RaiseCanExecuteChanged();
+                UpdateAppCommand.RaiseCanExecuteChanged();
+                SyncConfigFilesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string DeploymentModeDisplay => UpdateService.IsSingleFileBundle()
+        ? "Standalone single-file .exe (silent in-app binary update + live file/config sync)"
+        : "Unpacked multi-file bundle (file-only patch updates — no .exe download needed)";
 
     public string UpdateStatusMessage
     {
@@ -2141,7 +2207,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task CheckForUpdatesAsync()
     {
-        if (IsCheckingUpdates) return;
+        if (IsCheckingUpdates || IsUpdatingApp) return;
         IsCheckingUpdates = true;
         UpdateStatusMessage = "Checking GitHub releases...";
         try
@@ -2155,6 +2221,62 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsCheckingUpdates = false;
+        }
+    }
+
+    private async Task ExecuteSilentUpdateAsync()
+    {
+        if (IsUpdatingApp || IsCheckingUpdates) return;
+        IsUpdatingApp = true;
+        try
+        {
+            var check = LastUpdateResult;
+            if (check is null || !check.Succeeded || !check.UpdateAvailable)
+            {
+                UpdateStatusMessage = "Checking GitHub releases...";
+                check = await _updater.CheckForUpdatesAsync();
+                LastUpdateResult = check;
+                UpdateStatusMessage = check.Message;
+                if (!check.UpdateAvailable)
+                    return;
+            }
+
+            var progress = new Progress<string>(msg => UpdateStatusMessage = msg);
+            var res = await _updater.ApplySilentUpdateAsync(check, progress);
+            UpdateStatusMessage = res.Message;
+            StatusMessage = res.Message;
+
+            if (res.Succeeded)
+            {
+                IsUpdateToastVisible = false;
+                if (res.RestartTriggered)
+                {
+                    await Task.Delay(350);
+                    System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+                        System.Windows.Application.Current.Shutdown(0));
+                }
+            }
+        }
+        finally
+        {
+            IsUpdatingApp = false;
+        }
+    }
+
+    private async Task ExecuteSyncConfigFilesAsync()
+    {
+        if (IsUpdatingApp || IsCheckingUpdates) return;
+        IsUpdatingApp = true;
+        UpdateStatusMessage = "Syncing latest source & config files...";
+        try
+        {
+            var (ok, msg) = await _updater.SyncConfigFilesAsync(_configService);
+            UpdateStatusMessage = msg;
+            StatusMessage = msg;
+        }
+        finally
+        {
+            IsUpdatingApp = false;
         }
     }
 

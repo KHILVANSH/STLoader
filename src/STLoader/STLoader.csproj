@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>STLoader</AssemblyName>
     <RootNamespace>STLoader</RootNamespace>
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>

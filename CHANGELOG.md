@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.1 (2026-12-04)
+- **Startup XAML Crash Fix**: Added property setters on `MainViewModel.IsSettingsGeneral` through `IsSettingsAbout` (and explicit assembly-qualified `MainWindow` icon pack URI) so WPF `TwoWay` RadioButton bindings attach cleanly during `MainWindow.Show()` without throwing `InvalidOperationException`.
+- **Silent In-App Self-Update & File-Only Patching**: Replaced browser redirects on `Update App Now` (both in **Settings -> Network** and the top-right update toast) with silent in-app updates:
+  - **File-Only Patch Mode** (`STLoader-patch.zip`): When running from the unpacked multi-file bundle (`STLoader-files.zip`), STLoader downloads only the compact changed files (`STLoader.dll`, deps/runtimeconfig, `config.default.json`), swaps them silently in the background, and restarts cleanly without downloading a monolithic `.exe`.
+  - **Live Config File Sync** (`Sync Config Files`): Pulls updated `config.default.json` source definitions directly into the active config without needing an `.exe` download or app restart.
+  - **Standalone EXE Silent Swap**: When running portable single-file `STLoader.exe`, validates the PE header in memory, swaps silently via hidden background PowerShell with retry backoff, and restarts cleanly without installation wizards or browser popups.
+
 ## v1.5.0 (2026-12-04)
 - **Built-in Staging Engine & SteamTools Toggle (P6)**: Added [INJECTOR_DESIGN.md](INJECTOR_DESIGN.md) and `LuaScriptParser`; `BuiltInPrimary` stages scripts into `%USERPROFILE%\Documents\STLoader\lua-scripts\` and depot manifests cleanly with backup-safe unload, while keeping external SteamTools (`stplug-in`) behind a toggle in **Settings -> Injection**.
 - **Accessible Credits Redirects (P7)**: Added keyboard-focusable, screen-reader-labelled external links (`Open GitHub Repository`, `Releases Page`, `Report Bug / Issues`) inside **Settings -> About & Feedback**.
