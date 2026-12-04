@@ -31,7 +31,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- P4 Animated Background Host (12fps transform/opacity-only, pauses on blur/hide, static under reduced motion) -->
+        <!-- Animated Background Host -->
         <controls:AnimatedBackgroundHost x:Name="MainBackgroundHost"
                                          Grid.RowSpan="5"
                                          IsHitTestVisible="False"
@@ -874,7 +874,7 @@
                             <ProgressBar Minimum="0"
                                          Maximum="100"
                                          Height="4"
-                                         Value="{Binding InstallProgressPercent, Mode=OneWay}"
+                                         Value="{Binding SmoothInstallProgressPercent, Mode=OneWay}"
                                          Background="{DynamicResource BgWindow}"
                                          Foreground="{DynamicResource AccentBrush}"
                                          BorderBrush="{DynamicResource BorderDefault}"
@@ -1190,16 +1190,14 @@
 
                             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,4">
+                                    <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="ANIMATED BACKGROUND STYLE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="0" Text="BACKGROUND" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}"/>
                                         <TextBlock Grid.Column="1" Text="{Binding ActiveBackgroundDisplay}" FontSize="11" Foreground="{DynamicResource NeonGreenBrush}" FontWeight="SemiBold"/>
                                     </Grid>
-                                    <TextBlock Text="14 theme-aware backgrounds (Dark &amp; Light, 12fps transform/opacity composited, pauses when unfocused/hidden or under Windows Reduced Motion)."
-                                               FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                                     <ItemsControl ItemsSource="{Binding BackgroundThemes}">
                                         <ItemsControl.ItemsPanel>
@@ -1289,7 +1287,7 @@
 
                             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
                                 <StackPanel>
-                                    <TextBlock Text="CLOUD SAVE &amp; ACHIEVEMENT BACKUP (GUIDED 3-STEP)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="CLOUD SAVE &amp; ACHIEVEMENT BACKUP" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
 
                                     <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource HoverAccentBrush}" BorderThickness="1" CornerRadius="3" Padding="8" Margin="0,0,0,10"
                                             Visibility="{Binding NeedsCloudProviderSetup, Converter={StaticResource BoolToVis}}">
@@ -1450,7 +1448,7 @@
                                 <TextBlock Text="{Binding DeploymentModeDisplay}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding UpdateStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 <ProgressBar Minimum="0" Maximum="100"
-                                             Value="{Binding UpdateDownloadPercent, Mode=OneWay}"
+                                             Value="{Binding SmoothUpdateDownloadPercent, Mode=OneWay}"
                                              Height="5"
                                              Margin="0,6,0,0"
                                              Foreground="{DynamicResource NeonGreenBrush}"
@@ -1564,7 +1562,7 @@
                         </Grid>
                         <TextBlock Text="{Binding UpdateStatusMessage}" FontSize="12" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,5,0,6"/>
                         <ProgressBar Minimum="0" Maximum="100"
-                                     Value="{Binding UpdateDownloadPercent, Mode=OneWay}"
+                                     Value="{Binding SmoothUpdateDownloadPercent, Mode=OneWay}"
                                      Height="4"
                                      Margin="0,0,0,8"
                                      Foreground="{DynamicResource AccentBrush}"
@@ -1572,18 +1570,17 @@
                                      BorderThickness="0"
                                      Visibility="{Binding IsUpdatingApp, Converter={StaticResource BoolToVis}}"/>
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Update App Now" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Command="{Binding UpdateAppCommand}" Margin="0,0,6,0"
+                            <Button Content="Update Now" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Command="{Binding UpdateAppCommand}" Margin="0,0,6,0"
                                     Visibility="{Binding ShowToastUpdateButton, Converter={StaticResource BoolToVis}}"/>
-                            <Button Content="Turn Off Toast" Style="{StaticResource ToolButton}" Padding="8,4" FontSize="11" Command="{Binding DisableUpdateToastCommand}"/>
+                            <Button Content="Mute Toasts" Style="{StaticResource ToolButton}" Padding="8,4" FontSize="11" Command="{Binding DisableUpdateToastCommand}"/>
                         </StackPanel>
                     </StackPanel>
-                    <!-- Timed Go-Away Bar (shrinks cleanly to 0; pauses on mouse hover or active download) -->
                     <Border Height="3" Background="{DynamicResource BorderSubtle}">
                         <Border Height="3"
                                 Background="{DynamicResource NeonGreenBrush}"
                                 RenderTransformOrigin="0,0.5">
                             <Border.RenderTransform>
-                                <ScaleTransform ScaleX="{Binding UpdateToastRemainingFraction}"/>
+                                <ScaleTransform x:Name="UpdateToastBarScale" ScaleX="1"/>
                             </Border.RenderTransform>
                         </Border>
                     </Border>

@@ -38,8 +38,12 @@ public partial class MainWindow : Window
     private long _lastMouseNavTick;
     private int _lastViewportFirst = -1;
     private int _lastViewportLast = -1;
-    private DispatcherTimer? _updateToastTimer;
-    private DateTime _lastToastTickUtc = DateTime.UtcNow;
+    private bool _isUpdateToastAnimating;
+    private long _lastToastTimestamp;
+    private bool _isProgressSmoothingActive;
+    private long _lastProgressTimestamp;
+    private long _lastScrollTimestamp;
+    private double _targetFrameIntervalSeconds = 1.0 / 60.0;
 
     public MainWindow()
     {
@@ -52,18 +56,8 @@ public partial class MainWindow : Window
         _vm.NsfwPromptRequested += OnNsfwPromptRequested;
         _vm.PropertyChanged += MainViewModel_PropertyChanged;
 
-        _updateToastTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) =>
-        {
-            var now = DateTime.UtcNow;
-            var elapsed = Math.Clamp((now - _lastToastTickUtc).TotalSeconds, 0.0, 0.5);
-            _lastToastTickUtc = now;
-            _vm.TickUpdateToast(elapsed);
-        }, Dispatcher);
         if (_vm.IsUpdateToastVisible)
-        {
-            _lastToastTickUtc = DateTime.UtcNow;
-            _updateToastTimer.Start();
-        }
+            StartUpdateToastRendering();
 
         Loaded += (_, _) =>
         {
@@ -79,8 +73,11 @@ public partial class MainWindow : Window
                 sv.ScrollChanged += ResultsList_ScrollChanged;
 
             _vm.IsWindowBlurredOrHidden = WindowState == WindowState.Minimized || !IsVisible;
+            RefreshDisplayRefreshRate();
             MainBackgroundHost?.UpdatePlaybackState();
         };
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        LocationChanged += (_, _) => RefreshDisplayRefreshRate();
         Activated += (_, _) => UpdateBackgroundFocusState(blurred: false);
         Deactivated += (_, _) => UpdateBackgroundFocusState(blurred: true);
         StateChanged += (_, _) => UpdateBackgroundFocusState(blurred: WindowState == WindowState.Minimized || !IsActive);
@@ -95,18 +92,115 @@ public partial class MainWindow : Window
 
     private void MainViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainViewModel.IsUpdateToastVisible) || _updateToastTimer is null || _isClosed)
+        if (_isClosed)
             return;
 
-        if (_vm.IsUpdateToastVisible)
+        if (e.PropertyName == nameof(MainViewModel.IsUpdateToastVisible))
         {
-            _lastToastTickUtc = DateTime.UtcNow;
-            _updateToastTimer.Start();
+            if (_vm.IsUpdateToastVisible)
+                StartUpdateToastRendering();
+            else
+                StopUpdateToastRendering();
         }
-        else
+        else if (e.PropertyName is
+                 nameof(MainViewModel.InstallProgressPercent) or
+                 nameof(MainViewModel.UpdateDownloadPercent) or
+                 nameof(MainViewModel.IsInstalling) or
+                 nameof(MainViewModel.IsUpdatingApp))
         {
-            _updateToastTimer.Stop();
+            StartProgressSmoothing();
         }
+    }
+
+    private void StartUpdateToastRendering()
+    {
+        if (_isUpdateToastAnimating)
+            return;
+
+        _isUpdateToastAnimating = true;
+        _lastToastTimestamp = Stopwatch.GetTimestamp();
+        if (UpdateToastBarScale is not null)
+            UpdateToastBarScale.ScaleX = _vm.UpdateToastRemainingFraction;
+        CompositionTarget.Rendering += OnUpdateToastFrame;
+    }
+
+    private void StopUpdateToastRendering()
+    {
+        if (!_isUpdateToastAnimating)
+            return;
+
+        _isUpdateToastAnimating = false;
+        CompositionTarget.Rendering -= OnUpdateToastFrame;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (!_isClosed)
+            Dispatcher.BeginInvoke(RefreshDisplayRefreshRate);
+    }
+
+    private void RefreshDisplayRefreshRate()
+    {
+        var fps = ThemeService.GetDisplayRefreshRateCapped(_hwndSource?.Handle ?? IntPtr.Zero);
+        _targetFrameIntervalSeconds = 1.0 / Math.Max(30, fps);
+        MainBackgroundHost?.RefreshFrameRate();
+    }
+
+    private void OnUpdateToastFrame(object? sender, EventArgs e)
+    {
+        if (_isClosed || !_vm.IsUpdateToastVisible)
+        {
+            StopUpdateToastRendering();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var rawElapsed = Stopwatch.GetElapsedTime(_lastToastTimestamp, now).TotalSeconds;
+        if (rawElapsed < _targetFrameIntervalSeconds - 0.001)
+            return;
+
+        _lastToastTimestamp = now;
+        var elapsed = Math.Clamp(rawElapsed, 0.0, 0.1);
+        _vm.TickUpdateToast(elapsed, notifyFraction: false);
+        if (UpdateToastBarScale is not null)
+            UpdateToastBarScale.ScaleX = _vm.UpdateToastRemainingFraction;
+    }
+
+    private void StartProgressSmoothing()
+    {
+        if (_isProgressSmoothingActive || _isClosed)
+            return;
+
+        _isProgressSmoothingActive = true;
+        _lastProgressTimestamp = Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += OnProgressSmoothingFrame;
+    }
+
+    private void StopProgressSmoothing()
+    {
+        if (!_isProgressSmoothingActive)
+            return;
+
+        _isProgressSmoothingActive = false;
+        CompositionTarget.Rendering -= OnProgressSmoothingFrame;
+    }
+
+    private void OnProgressSmoothingFrame(object? sender, EventArgs e)
+    {
+        if (_isClosed)
+        {
+            StopProgressSmoothing();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = Stopwatch.GetElapsedTime(_lastProgressTimestamp, now).TotalSeconds;
+        if (elapsed < _targetFrameIntervalSeconds - 0.001)
+            return;
+
+        _lastProgressTimestamp = now;
+        if (!_vm.StepSmoothProgress(elapsed))
+            StopProgressSmoothing();
     }
 
     private void UpdateToast_MouseEnter(object sender, MouseEventArgs e) => _vm.IsUpdateToastHovered = true;
@@ -128,7 +222,8 @@ public partial class MainWindow : Window
             return;
 
         _isClosed = true;
-        _updateToastTimer?.Stop();
+        StopUpdateToastRendering();
+        StopProgressSmoothing();
         _vm.IsWindowBlurredOrHidden = true;
         StopSmoothScroll();
 
@@ -142,6 +237,7 @@ public partial class MainWindow : Window
         DisposeWebView(TrailerWebView, ref _compactWebViewReady);
         DisposeWebView(ExpandedTrailerWebView, ref _expandedWebViewReady);
 
+        try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         _vm.PropertyChanged -= MainViewModel_PropertyChanged;
         _vm.ProcessingLogs.CollectionChanged -= ProcessingLogs_CollectionChanged;
         _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
@@ -535,6 +631,7 @@ public partial class MainWindow : Window
     {
         if (_isSmoothScrolling) return;
         _isSmoothScrolling = true;
+        _lastScrollTimestamp = Stopwatch.GetTimestamp();
         CompositionTarget.Rendering += OnSmoothScrollFrame;
     }
 
@@ -547,6 +644,12 @@ public partial class MainWindow : Window
 
     private void OnSmoothScrollFrame(object? sender, EventArgs e)
     {
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = Stopwatch.GetElapsedTime(_lastScrollTimestamp, now).TotalSeconds;
+        if (elapsed < _targetFrameIntervalSeconds - 0.001)
+            return;
+
+        _lastScrollTimestamp = now;
         var max = MediaStripScroll.ScrollableWidth;
         _targetStripOffset = Math.Clamp(_targetStripOffset, 0, max);
         var current = MediaStripScroll.HorizontalOffset;
@@ -559,7 +662,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        MediaStripScroll.ScrollToHorizontalOffset(current + diff * 0.22);
+        var factor = 1.0 - Math.Exp(-14.0 * Math.Clamp(elapsed, 0.001, 0.1));
+        MediaStripScroll.ScrollToHorizontalOffset(current + diff * factor);
     }
 
     private void OpenFeedback_Click(object sender, RoutedEventArgs e)

@@ -73,3 +73,9 @@
 - Updated `UpdateService.ApplySilentUpdateAsync` to stream both `STLoader-patch.zip` and `STLoader.exe`, report live `%` / MB progress, preflight directory writeability, and clean staging directories on error.
 - Added timed auto-dismiss countdown progress bar (`UpdateToastRemainingFraction`, `UpdateToastCountdownText`, `TriggerUpdateToast`, `TickUpdateToast`) and live download `ProgressBar` to both **Settings -> Network** and the top-right update toast (pauses timer on mouse hover or active download; stops `DispatcherTimer` when hidden/closed).
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed**; packaged and released `v1.5.2`.
+
+## Completed: Adaptive Monitor-Synced Animation Fluidity & Clean Copy (v1.5.3)
+- Added `ThemeService.GetDisplayRefreshRateCapped` (`EnumDisplaySettings` + `MonitorFromWindow` clamped `[30, 90]`), wiring monitor-synced pacing cleanly into `AnimatedBackgroundHost`, `MainBackgroundHost`, `MainWindow.OnUpdateToastFrame`, `OnProgressSmoothingFrame`, and `OnSmoothScrollFrame`.
+- Switched `ResilientHttpClient.DownloadToFileAsync` to 32 KB / 16ms progress reporting and added `MainViewModel.StepSmoothProgress` exponential interpolation on `SmoothInstallProgressPercent` & `SmoothUpdateDownloadPercent`.
+- Removed `BitmapCache` software bottlenecks and reduced dirty-rect bounds in `BackgroundSceneBuilder` (`45.1–94.9 FPS` across animated themes in headless `SoftwareOnly` benchmark; `WS=179–185 MB`).
+- Cleaned all Settings, Appearance, and Toast UI copy against `no-ai-slop` guidelines with zero framerate/CPU strings in the UI.

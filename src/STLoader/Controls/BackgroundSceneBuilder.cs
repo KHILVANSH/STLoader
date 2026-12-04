@@ -7,16 +7,17 @@ using System.Windows.Shapes;
 namespace STLoader.Controls;
 
 /// <summary>
-/// Constructs lightweight, transform/opacity-only 12fps WPF scenes for all P4 animated background themes.
-/// All colors bind via DynamicResource tokens so Dark (#0D0D0D) and Light (#F4F7FB) palettes swap seamlessly.
+/// Builds transform and opacity animated background scenes for all Appearance presets.
+/// Colors bind via DynamicResource tokens so Dark and Light themes update live.
 /// </summary>
 internal static class BackgroundSceneBuilder
 {
     public sealed record BuiltScene(FrameworkElement Root, Storyboard? Storyboard);
 
-    public static BuiltScene Build(string themeKey, bool isPreview)
+    public static BuiltScene Build(string themeKey, bool isPreview, int targetFps = 90)
     {
-        return themeKey switch
+        var clampedFps = Math.Clamp(targetFps, 30, 90);
+        var built = themeKey switch
         {
             "Static" => BuildStaticScene(),
             "Waves" => BuildWavesScene(),
@@ -34,20 +35,23 @@ internal static class BackgroundSceneBuilder
             "VinylGroove" => BuildVinylGrooveScene(),
             _ => BuildWavesScene()
         };
+
+        if (built.Storyboard is not null)
+            Timeline.SetDesiredFrameRate(built.Storyboard, clampedFps);
+
+        return built;
     }
 
-    private static Storyboard NewStoryboard(bool autoReverse = false, int desiredFps = 8)
+    private static Storyboard NewStoryboard(bool autoReverse = false)
     {
         var sb = new Storyboard
         {
             RepeatBehavior = RepeatBehavior.Forever,
             AutoReverse = autoReverse
         };
-        Timeline.SetDesiredFrameRate(sb, desiredFps);
+        Timeline.SetDesiredFrameRate(sb, 90);
         return sb;
     }
-
-    private static BitmapCache SoftCache(double scale = 0.5) => new() { RenderAtScale = scale };
 
     private static Viewbox CreateCanvasHost(out Canvas canvas, bool clip = true)
     {
@@ -131,137 +135,121 @@ internal static class BackgroundSceneBuilder
     private static BuiltScene BuildWavesScene()
     {
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 5);
+        var sb = NewStoryboard(autoReverse: true);
 
         var p1 = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse("M -140,435 C 180,262 420,540 705,345 C 930,187 1110,315 1340,195 L 1340,720 L -140,720 Z"),
-            CacheMode = SoftCache(0.45),
+            Data = Geometry.Parse("M -140,420 C 180,295 440,510 740,365 C 940,265 1120,350 1340,260 L 1340,470 C 1100,410 920,485 710,430 C 420,550 180,380 -140,490 Z"),
             RenderTransform = new TranslateTransform()
         };
         p1.SetResourceReference(Shape.FillProperty, "WaveBrush1");
 
         var p2 = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse("M -140,510 C 232,367 487,600 765,390 C 960,240 1117,382 1340,285 L 1340,720 L -140,720 Z"),
-            CacheMode = SoftCache(0.45),
-            RenderTransform = new TranslateTransform()
+            Data = Geometry.Parse("M -140,520 C 232,390 487,600 765,420 C 960,290 1117,400 1340,320 L 1340,720 L -140,720 Z")
         };
         p2.SetResourceReference(Shape.FillProperty, "WaveBrush2");
 
         var p3 = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse("M -140,255 C 210,382 465,120 735,292 C 967,435 1117,195 1340,255 L 1340,390 C 1087,345 922,510 682,367 C 427,217 195,450 -140,337 Z"),
-            CacheMode = SoftCache(0.45)
+            Data = Geometry.Parse("M -140,255 C 210,382 465,120 735,292 C 967,435 1117,195 1340,255 L 1340,370 C 1087,325 922,490 682,347 C 427,205 195,430 -140,325 Z")
         };
         p3.SetResourceReference(Shape.FillProperty, "WaveBrush3");
 
-        canvas.Children.Add(p1);
-        canvas.Children.Add(p2);
         canvas.Children.Add(p3);
+        canvas.Children.Add(p2);
+        canvas.Children.Add(p1);
 
-        AddTranslateAnimation(sb, p1, -28, 28, 0, 8, 6.0, 5.2);
-        AddTranslateAnimation(sb, p2, 26, -26, 6, -6, 6.0, 5.6);
+        // Animate the bounded wave ribbon over static layers for smooth high-FPS compositing.
+        AddTranslateAnimation(sb, p1, -32, 32, -8, 10, 6.0, 5.2);
 
         return new BuiltScene(host, sb);
     }
 
     private static BuiltScene BuildMeshScene()
     {
-        // 1. Drifting Gradient Mesh — slow hue/opacity & position drift, 8s loop.
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 5);
+        var sb = NewStoryboard(autoReverse: true);
 
         var e1 = new Ellipse
         {
-            Width = 680,
-            Height = 420,
+            Width = 440,
+            Height = 290,
             Opacity = 0.72,
-            CacheMode = SoftCache(0.35),
-            RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new TranslateTransform()
         };
-        Canvas.SetLeft(e1, -60);
-        Canvas.SetTop(e1, -30);
+        Canvas.SetLeft(e1, 40);
+        Canvas.SetTop(e1, 30);
         e1.SetResourceReference(Shape.FillProperty, "WaveBrush1");
 
         var e2 = new Ellipse
         {
-            Width = 680,
-            Height = 420,
+            Width = 440,
+            Height = 290,
             Opacity = 0.66,
-            CacheMode = SoftCache(0.35),
-            RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new TranslateTransform()
         };
-        Canvas.SetLeft(e2, 480);
-        Canvas.SetTop(e2, 220);
+        Canvas.SetLeft(e2, 680);
+        Canvas.SetTop(e2, 310);
         e2.SetResourceReference(Shape.FillProperty, "WaveBrush2");
 
         var e3 = new Ellipse
         {
-            Width = 560,
-            Height = 360,
-            Opacity = 0.50,
-            CacheMode = SoftCache(0.35)
+            Width = 480,
+            Height = 300,
+            Opacity = 0.42
         };
-        Canvas.SetLeft(e3, 280);
-        Canvas.SetTop(e3, 150);
+        Canvas.SetLeft(e3, 350);
+        Canvas.SetTop(e3, 180);
         e3.SetResourceReference(Shape.FillProperty, "WaveBrush3");
 
+        canvas.Children.Add(e3);
         canvas.Children.Add(e1);
         canvas.Children.Add(e2);
-        canvas.Children.Add(e3);
 
-        AddTranslateAnimation(sb, e1, -35, 55, -20, 32, 8.0, 8.0);
-        AddTranslateAnimation(sb, e2, 40, -50, 20, -28, 8.0, 8.0);
+        AddTranslateAnimation(sb, e1, -30, 48, -16, 26, 8.0, 8.0);
+        AddTranslateAnimation(sb, e2, 35, -45, 16, -24, 8.0, 8.0);
 
         return new BuiltScene(host, sb);
     }
 
     private static BuiltScene BuildStarfieldScene()
     {
-        // 2. Dim parallax starfield — three depth layers, continuous lateral drift.
         var host = CreateCanvasHost(out var canvas);
         var sb = NewStoryboard(autoReverse: false);
         var rng = new Random(4049);
 
-        void AddLayer(int count, double size, double minAlpha, double maxAlpha, double durationSec, string brushKey)
+        void AddDepthDots(int count, double size, double minAlpha, double maxAlpha, double durationSec, string brushKey)
         {
-            var layer = new Canvas
-            {
-                Width = 2400,
-                Height = 675,
-                RenderTransform = new TranslateTransform()
-            };
             for (var i = 0; i < count; i++)
             {
-                var x = rng.NextDouble() * 1200.0;
-                var y = rng.NextDouble() * 675.0;
+                var y = 20 + rng.NextDouble() * 635.0;
                 var op = minAlpha + rng.NextDouble() * (maxAlpha - minAlpha);
-                // Place twin star at x and x+1200 for seamless lateral wrap.
-                for (var dup = 0; dup < 2; dup++)
+                var star = new Ellipse
                 {
-                    var star = new Ellipse { Width = size, Height = size, Opacity = op };
-                    star.SetResourceReference(Shape.FillProperty, brushKey);
-                    Canvas.SetLeft(star, x + dup * 1200.0);
-                    Canvas.SetTop(star, y);
-                    layer.Children.Add(star);
-                }
+                    Width = size,
+                    Height = size,
+                    Opacity = op,
+                    RenderTransform = new TranslateTransform()
+                };
+                star.SetResourceReference(Shape.FillProperty, brushKey);
+                Canvas.SetTop(star, y);
+                canvas.Children.Add(star);
+
+                var ax = new DoubleAnimation(1220, -20, TimeSpan.FromSeconds(durationSec))
+                {
+                    BeginTime = TimeSpan.FromSeconds(rng.NextDouble() * durationSec),
+                    RepeatBehavior = RepeatBehavior.Forever
+                };
+                Storyboard.SetTarget(ax, star);
+                Storyboard.SetTargetProperty(ax, new PropertyPath("(UIElement.RenderTransform).(TranslateTransform.X)"));
+                sb.Children.Add(ax);
             }
-            canvas.Children.Add(layer);
-            var ax = new DoubleAnimation(0, -1200, TimeSpan.FromSeconds(durationSec))
-            {
-                RepeatBehavior = RepeatBehavior.Forever
-            };
-            Storyboard.SetTarget(ax, layer);
-            Storyboard.SetTargetProperty(ax, new PropertyPath("(UIElement.RenderTransform).(TranslateTransform.X)"));
-            sb.Children.Add(ax);
         }
 
-        AddLayer(42, 2.0, 0.16, 0.30, 18.0, "TextMuted");
-        AddLayer(26, 2.8, 0.24, 0.42, 12.0, "TextSecondary");
-        AddLayer(14, 3.8, 0.28, 0.55, 6.0, "AccentBrush");
+        AddDepthDots(10, 2.2, 0.18, 0.34, 14.0, "TextMuted");
+        AddDepthDots(8, 3.0, 0.26, 0.46, 9.5, "TextSecondary");
+        AddDepthDots(6, 4.0, 0.34, 0.62, 6.0, "AccentBrush");
 
         return new BuiltScene(host, sb);
     }
@@ -468,90 +456,58 @@ internal static class BackgroundSceneBuilder
 
     private static BuiltScene BuildAuroraScene()
     {
-        // 7. Aurora bands — two soft ribbons performing slow vertical shear & drift (6s loop).
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 6);
+        var sb = NewStoryboard(autoReverse: true);
+
+        var bandStatic = new Rectangle
+        {
+            Width = 960,
+            Height = 190,
+            RadiusX = 95,
+            RadiusY = 95,
+            Opacity = 0.42
+        };
+        Canvas.SetLeft(bandStatic, 200);
+        Canvas.SetTop(bandStatic, 340);
+        bandStatic.SetResourceReference(Shape.FillProperty, "WaveBrush2");
 
         var band1 = new Rectangle
         {
-            Width = 1480,
-            Height = 320,
-            RadiusX = 160,
-            RadiusY = 160,
-            Opacity = 0.65,
-            CacheMode = SoftCache(0.4),
-            RenderTransformOrigin = new Point(0.5, 0.5),
-            RenderTransform = new TransformGroup
-            {
-                Children = [new TranslateTransform(), new SkewTransform(0, -6)]
-            }
+            Width = 680,
+            Height = 155,
+            RadiusX = 78,
+            RadiusY = 78,
+            Opacity = 0.62,
+            RenderTransform = new TranslateTransform()
         };
-        Canvas.SetLeft(band1, -140);
-        Canvas.SetTop(band1, 70);
+        Canvas.SetLeft(band1, 140);
+        Canvas.SetTop(band1, 110);
         band1.SetResourceReference(Shape.FillProperty, "WaveBrush1");
 
-        var band2 = new Rectangle
-        {
-            Width = 1480,
-            Height = 300,
-            RadiusX = 150,
-            RadiusY = 150,
-            Opacity = 0.58,
-            CacheMode = SoftCache(0.4),
-            RenderTransformOrigin = new Point(0.5, 0.5),
-            RenderTransform = new TransformGroup
-            {
-                Children = [new TranslateTransform(), new SkewTransform(0, 7)]
-            }
-        };
-        Canvas.SetLeft(band2, -140);
-        Canvas.SetTop(band2, 260);
-        band2.SetResourceReference(Shape.FillProperty, "WaveBrush2");
-
+        canvas.Children.Add(bandStatic);
         canvas.Children.Add(band1);
-        canvas.Children.Add(band2);
 
-        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-
-        var y1 = new DoubleAnimation(-26, 36, TimeSpan.FromSeconds(6.0)) { EasingFunction = ease };
-        Storyboard.SetTarget(y1, band1);
-        Storyboard.SetTargetProperty(y1, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(TranslateTransform.Y)"));
-        sb.Children.Add(y1);
-
-        var skew1 = new DoubleAnimation(-8, 6, TimeSpan.FromSeconds(6.0)) { EasingFunction = ease };
-        Storyboard.SetTarget(skew1, band1);
-        Storyboard.SetTargetProperty(skew1, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[1].(SkewTransform.AngleY)"));
-        sb.Children.Add(skew1);
-
-        var y2 = new DoubleAnimation(30, -28, TimeSpan.FromSeconds(6.0)) { EasingFunction = ease };
-        Storyboard.SetTarget(y2, band2);
-        Storyboard.SetTargetProperty(y2, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[0].(TranslateTransform.Y)"));
-        sb.Children.Add(y2);
-
-        var skew2 = new DoubleAnimation(8, -6, TimeSpan.FromSeconds(6.0)) { EasingFunction = ease };
-        Storyboard.SetTarget(skew2, band2);
-        Storyboard.SetTargetProperty(skew2, new PropertyPath("(UIElement.RenderTransform).(TransformGroup.Children)[1].(SkewTransform.AngleY)"));
-        sb.Children.Add(skew2);
+        AddTranslateAnimation(sb, band1, -45, 55, -22, 26, 6.0, 5.2);
 
         return new BuiltScene(host, sb);
     }
 
     private static BuiltScene BuildTopographicScene()
     {
-        // 8. Topographic contours — elevation rings breathe outward from center over 5.5s.
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 6);
+        var sb = NewStoryboard(autoReverse: true);
 
         var contourGroup = new Grid
         {
-            Width = 1200,
-            Height = 675,
-            CacheMode = SoftCache(0.75),
+            Width = 680,
+            Height = 460,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(1, 1)
         };
+        Canvas.SetLeft(contourGroup, 260);
+        Canvas.SetTop(contourGroup, 107.5);
 
-        double[] radii = [160, 270, 380, 490, 610, 740];
+        double[] radii = [120, 210, 310, 420];
         for (var i = 0; i < radii.Length; i++)
         {
             var r = radii[i];
@@ -560,7 +516,7 @@ internal static class BackgroundSceneBuilder
                 Width = r * 1.45,
                 Height = r,
                 StrokeThickness = 1.4,
-                Opacity = 0.34 - (i * 0.03),
+                Opacity = 0.34 - (i * 0.04),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -569,17 +525,15 @@ internal static class BackgroundSceneBuilder
         }
 
         canvas.Children.Add(contourGroup);
-        AddScaleAnimation(sb, contourGroup, 0.96, 1.09, 5.5);
-        AddOpacityAnimation(sb, contourGroup, 0.48, 0.96, 5.5);
+        AddScaleAnimation(sb, contourGroup, 0.94, 1.12, 5.5);
 
         return new BuiltScene(host, sb);
     }
 
     private static BuiltScene BuildFilmGrainScene()
     {
-        // 9. Film grain + vignette breathing — static fine grain texture + 6s vignette pulse.
         var host = new Grid { IsHitTestVisible = false };
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 4);
+        var sb = NewStoryboard(autoReverse: true);
 
         var grainTile = new DrawingBrush
         {
@@ -597,13 +551,18 @@ internal static class BackgroundSceneBuilder
         grainTile.Drawing = new GeometryDrawing(dotBrush, null, dots);
         grainTile.Freeze();
 
-        host.Children.Add(new Border { Background = grainTile, Opacity = 0.72, CacheMode = SoftCache(0.75) });
+        host.Children.Add(new Border { Background = grainTile, Opacity = 0.72 });
 
-        var vignette = new Border { Opacity = 0.55, CacheMode = SoftCache(0.25) };
-        vignette.SetResourceReference(Border.BackgroundProperty, "VignetteBrush");
-        host.Children.Add(vignette);
+        // Animate vignette breathing on a perimeter-only band so center pixels remain untouched.
+        var topBar = new Border { VerticalAlignment = VerticalAlignment.Top, Height = 96, Opacity = 0.45 };
+        topBar.SetResourceReference(Border.BackgroundProperty, "WaveBrush4");
+        var bottomBar = new Border { VerticalAlignment = VerticalAlignment.Bottom, Height = 110, Opacity = 0.45 };
+        bottomBar.SetResourceReference(Border.BackgroundProperty, "WaveBrush4");
+        host.Children.Add(topBar);
+        host.Children.Add(bottomBar);
 
-        AddOpacityAnimation(sb, vignette, 0.42, 0.88, 6.0);
+        AddOpacityAnimation(sb, topBar, 0.16, 0.55, 6.0);
+        AddOpacityAnimation(sb, bottomBar, 0.16, 0.55, 6.0);
         return new BuiltScene(host, sb);
     }
 
@@ -668,87 +627,75 @@ internal static class BackgroundSceneBuilder
 
     private static BuiltScene BuildInkBloomScene()
     {
-        // 11. Ink bloom — radial ink bleed ripple, 5s loop, high contrast in Light theme via InkBloomBrush.
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: true, desiredFps: 6);
+        var sb = NewStoryboard(autoReverse: true);
 
         var bloomPrimary = new Ellipse
         {
-            Width = 680,
-            Height = 680,
+            Width = 380,
+            Height = 380,
             Opacity = 0.72,
-            CacheMode = SoftCache(0.45),
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(1, 1)
         };
         bloomPrimary.SetResourceReference(Shape.FillProperty, "InkBloomBrush");
-        Canvas.SetLeft(bloomPrimary, 260);
-        Canvas.SetTop(bloomPrimary, -4);
+        Canvas.SetLeft(bloomPrimary, 360);
+        Canvas.SetTop(bloomPrimary, 110);
 
         var bloomAccent = new Ellipse
         {
-            Width = 460,
-            Height = 460,
+            Width = 280,
+            Height = 280,
             Opacity = 0.54,
-            CacheMode = SoftCache(0.45),
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(1, 1)
         };
         bloomAccent.SetResourceReference(Shape.FillProperty, "InkBloomBrush");
-        Canvas.SetLeft(bloomAccent, 640);
-        Canvas.SetTop(bloomAccent, 220);
+        Canvas.SetLeft(bloomAccent, 680);
+        Canvas.SetTop(bloomAccent, 290);
 
         canvas.Children.Add(bloomPrimary);
         canvas.Children.Add(bloomAccent);
 
-        AddScaleAnimation(sb, bloomPrimary, 0.78, 1.24, 5.0);
-        AddOpacityAnimation(sb, bloomPrimary, 0.48, 0.88, 5.0);
-
-        AddScaleAnimation(sb, bloomAccent, 1.15, 0.80, 5.0);
-        AddOpacityAnimation(sb, bloomAccent, 0.32, 0.68, 5.0);
+        AddScaleAnimation(sb, bloomPrimary, 0.82, 1.24, 5.0);
+        AddScaleAnimation(sb, bloomAccent, 1.16, 0.82, 5.0);
 
         return new BuiltScene(host, sb);
     }
 
     private static BuiltScene BuildVinylGrooveScene()
     {
-        // 12. Vinyl groove rotation — 33.3 RPM (1.8s/rev) edge-cropped concentric disc + rotating specular sweep.
         var host = CreateCanvasHost(out var canvas);
-        var sb = NewStoryboard(autoReverse: false, desiredFps: 10);
+        var sb = NewStoryboard(autoReverse: false);
 
         var platter = new Grid
         {
-            Width = 720,
-            Height = 720,
-            Clip = new EllipseGeometry(new Point(360, 360), 356, 356)
+            Width = 540,
+            Height = 540
         };
-        Canvas.SetLeft(platter, 620);
-        Canvas.SetTop(platter, 120);
+        Canvas.SetLeft(platter, 720);
+        Canvas.SetTop(platter, 180);
 
-        var ringsLayer = new Grid { CacheMode = SoftCache(0.75) };
-        for (var r = 160; r <= 700; r += 26)
+        for (var r = 130; r <= 520; r += 32)
         {
             var ring = new Ellipse
             {
                 Width = r,
                 Height = r,
-                StrokeThickness = r % 52 == 0 ? 1.2 : 0.8,
+                StrokeThickness = r % 64 == 0 ? 1.2 : 0.8,
                 Opacity = 0.24
             };
-            ring.SetResourceReference(Shape.StrokeProperty, r % 104 == 0 ? "AccentBrush" : "BorderDefault");
-            ringsLayer.Children.Add(ring);
+            ring.SetResourceReference(Shape.StrokeProperty, r % 128 == 0 ? "AccentBrush" : "BorderDefault");
+            platter.Children.Add(ring);
         }
-        platter.Children.Add(ringsLayer);
 
-        // Only the subtle diagonal sheen bar needs per-frame rotation (33.3 RPM = 1.8s/turn).
         var sheen = new Rectangle
         {
-            Width = 700,
-            Height = 52,
-            Opacity = 0.22,
-            RadiusX = 26,
-            RadiusY = 26,
-            CacheMode = SoftCache(0.5),
+            Width = 510,
+            Height = 36,
+            Opacity = 0.24,
+            RadiusX = 18,
+            RadiusY = 18,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new RotateTransform(0)
         };

@@ -1,13 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media.Animation;
+using STLoader.Services;
 
 namespace STLoader.Controls;
 
 /// <summary>
-/// Hosts a single active P4 animated background scene (or muted live preview tile) using
-/// transform/opacity-only animations at 12fps. Automatically pauses on blur, minimize, hide,
-/// or when Windows prefers reduced motion (ClientAreaAnimation == false).
+/// Hosts the active animated background scene or preview tile using transform and opacity composition.
+/// Automatically pauses when unfocused, minimized, hidden, or when reduced motion is enabled.
 /// </summary>
 public sealed class AnimatedBackgroundHost : Grid
 {
@@ -48,7 +49,11 @@ public sealed class AnimatedBackgroundHost : Grid
     {
         IsHitTestVisible = false;
         ClipToBounds = true;
-        Loaded += (_, _) => UpdatePlaybackState();
+        Loaded += (_, _) =>
+        {
+            ApplyEffectiveFrameRate();
+            UpdatePlaybackState();
+        };
         Unloaded += (_, _) => StopActiveStoryboard();
         IsVisibleChanged += (_, _) => UpdatePlaybackState();
     }
@@ -107,12 +112,34 @@ public sealed class AnimatedBackgroundHost : Grid
         _activeStoryboard = null;
 
         var key = Models.BackgroundThemeCatalog.NormalizeKey(ThemeKey);
-        var built = BackgroundSceneBuilder.Build(key, IsPreview);
+        var targetFps = ResolveTargetFrameRate();
+        var built = BackgroundSceneBuilder.Build(key, IsPreview, targetFps);
         _activeRoot = built.Root;
         _activeStoryboard = built.Storyboard;
         Children.Add(_activeRoot);
 
         UpdatePlaybackState();
+    }
+
+    public void RefreshFrameRate()
+    {
+        if (_activeStoryboard is null)
+            return;
+
+        var fps = ResolveTargetFrameRate();
+        Timeline.SetDesiredFrameRate(_activeStoryboard, fps);
+    }
+
+    private void ApplyEffectiveFrameRate()
+    {
+        if (_activeStoryboard is not null)
+            Timeline.SetDesiredFrameRate(_activeStoryboard, ResolveTargetFrameRate());
+    }
+
+    private int ResolveTargetFrameRate()
+    {
+        var hwnd = PresentationSource.FromVisual(this) is HwndSource hs ? hs.Handle : IntPtr.Zero;
+        return ThemeService.GetDisplayRefreshRateCapped(hwnd);
     }
 
     public void UpdatePlaybackState()

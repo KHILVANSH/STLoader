@@ -130,6 +130,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isUpdateToastAutoDismissEnabled = true;
     private bool _isUpdateToastHovered;
     private double _updateDownloadPercent;
+    private double _smoothInstallProgressPercent;
+    private double _smoothUpdateDownloadPercent;
+    private int _lastToastWholeSecond = -1;
     private string _lastNsfwPromptQuery = string.Empty;
     private bool _isRepairBusy;
     private string _repairStatusMessage = "Run diagnostics to check Steam and SteamTools health.";
@@ -447,12 +450,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var current = BackgroundThemeCatalog.All.FirstOrDefault(t => t.Key == SelectedBackgroundStyle);
             var label = current?.DisplayName ?? SelectedBackgroundStyle;
             if (current is { IsAnimated: false })
-                return $"{label} (Static, 0% CPU)";
+                return label;
             if (!System.Windows.SystemParameters.ClientAreaAnimation)
-                return $"{label} (Paused: Reduced Motion)";
+                return $"{label} · Reduced motion";
             if (_isWindowBlurredOrHidden)
-                return $"{label} (Paused: Unfocused / Hidden)";
-            return $"{label} (12fps active)";
+                return $"{label} · Paused";
+            return label;
         }
     }
 
@@ -651,7 +654,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public double UpdateDownloadPercent
     {
         get => _updateDownloadPercent;
-        set => SetProperty(ref _updateDownloadPercent, Math.Clamp(value, 0, 100));
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 100);
+            if (SetProperty(ref _updateDownloadPercent, clamped) && clamped == 0)
+            {
+                _smoothUpdateDownloadPercent = 0;
+                OnPropertyChanged(nameof(SmoothUpdateDownloadPercent));
+            }
+        }
+    }
+
+    public double SmoothInstallProgressPercent
+    {
+        get => _smoothInstallProgressPercent;
+        private set => SetProperty(ref _smoothInstallProgressPercent, value);
+    }
+
+    public double SmoothUpdateDownloadPercent
+    {
+        get => _smoothUpdateDownloadPercent;
+        private set => SetProperty(ref _smoothUpdateDownloadPercent, value);
     }
 
     public bool ShowToastUpdateButton => HasAvailableUpdate && !IsUpdatingApp;
@@ -673,12 +696,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _updateToastTotalSeconds = Math.Max(0.5, durationSeconds);
         _updateToastRemainingSeconds = _updateToastTotalSeconds;
         _isUpdateToastAutoDismissEnabled = autoDismiss;
+        _lastToastWholeSecond = (int)Math.Ceiling(_updateToastRemainingSeconds);
         OnPropertyChanged(nameof(UpdateToastRemainingFraction));
         OnPropertyChanged(nameof(UpdateToastCountdownText));
         IsUpdateToastVisible = true;
     }
 
-    public void TickUpdateToast(double elapsedSeconds)
+    public void TickUpdateToast(double elapsedSeconds, bool notifyFraction = true)
     {
         if (!IsUpdateToastVisible || !_isUpdateToastAutoDismissEnabled || _isUpdateToastHovered || IsUpdatingApp)
             return;
@@ -687,11 +711,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
 
         _updateToastRemainingSeconds = Math.Max(0.0, _updateToastRemainingSeconds - elapsedSeconds);
-        OnPropertyChanged(nameof(UpdateToastRemainingFraction));
-        OnPropertyChanged(nameof(UpdateToastCountdownText));
+        if (notifyFraction)
+            OnPropertyChanged(nameof(UpdateToastRemainingFraction));
+
+        var wholeSec = _updateToastRemainingSeconds <= 0 ? 0 : (int)Math.Ceiling(_updateToastRemainingSeconds);
+        if (wholeSec != _lastToastWholeSecond)
+        {
+            _lastToastWholeSecond = wholeSec;
+            OnPropertyChanged(nameof(UpdateToastCountdownText));
+        }
 
         if (_updateToastRemainingSeconds <= 0.0)
             IsUpdateToastVisible = false;
+    }
+
+    /// <summary>
+    /// Exponentially smooths install and update progress bars per render frame so discrete steps glide visually.
+    /// </summary>
+    public bool StepSmoothProgress(double elapsedSeconds)
+    {
+        var factor = 1.0 - Math.Exp(-14.0 * Math.Clamp(elapsedSeconds, 0.001, 0.1));
+        var active = false;
+
+        var installTarget = (double)InstallProgressPercent;
+        if (Math.Abs(installTarget - _smoothInstallProgressPercent) >= 0.05)
+        {
+            var nextInstall = _smoothInstallProgressPercent + (installTarget - _smoothInstallProgressPercent) * factor;
+            SmoothInstallProgressPercent = Math.Abs(installTarget - nextInstall) < 0.05 ? installTarget : nextInstall;
+            active = true;
+        }
+        else if (_smoothInstallProgressPercent != installTarget)
+        {
+            SmoothInstallProgressPercent = installTarget;
+        }
+
+        var updateTarget = UpdateDownloadPercent;
+        if (Math.Abs(updateTarget - _smoothUpdateDownloadPercent) >= 0.05)
+        {
+            var nextUpdate = _smoothUpdateDownloadPercent + (updateTarget - _smoothUpdateDownloadPercent) * factor;
+            SmoothUpdateDownloadPercent = Math.Abs(updateTarget - nextUpdate) < 0.05 ? updateTarget : nextUpdate;
+            active = true;
+        }
+        else if (_smoothUpdateDownloadPercent != updateTarget)
+        {
+            SmoothUpdateDownloadPercent = updateTarget;
+        }
+
+        return active || IsInstalling || IsUpdatingApp;
     }
 
     public string UpdateRepo
@@ -1112,7 +1178,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public int InstallProgressPercent
     {
         get => _installProgressPercent;
-        set => SetProperty(ref _installProgressPercent, value);
+        set
+        {
+            if (SetProperty(ref _installProgressPercent, value) && value == 0)
+            {
+                _smoothInstallProgressPercent = 0;
+                OnPropertyChanged(nameof(SmoothInstallProgressPercent));
+            }
+        }
     }
 
     public InstallResult? InstallResult

@@ -18,12 +18,103 @@ public static class ThemeService
     private const int DwmwaBorderColor = 34;
     private const int DwmwaCaptionColor = 35;
     private const int DwmwaTextColor = 36;
+    private const int EnumCurrentSettings = -1;
+    private const uint MonitorDefaultToNearest = 2;
 
     private static bool _titleBarHookRegistered;
     private static bool _currentIsLight;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(string? lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+        public short dmSpecVersion;
+        public short dmDriverVersion;
+        public short dmSize;
+        public short dmDriverExtra;
+        public int dmFields;
+        public int dmPositionX;
+        public int dmPositionY;
+        public int dmDisplayOrientation;
+        public int dmDisplayFixedOutput;
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel;
+        public int dmPelsWidth;
+        public int dmPelsHeight;
+        public int dmDisplayFlags;
+        public int dmDisplayFrequency;
+    }
+
+    /// <summary>
+    /// Returns the active monitor refresh rate capped at 90 (e.g. 60 on 60 Hz displays, 90 on 120/144 Hz displays).
+    /// </summary>
+    public static int GetDisplayRefreshRateCapped(IntPtr hwnd = default)
+    {
+        if (!OperatingSystem.IsWindows())
+            return 60;
+
+        try
+        {
+            string? deviceName = null;
+            if (hwnd != IntPtr.Zero)
+            {
+                var hMon = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+                if (hMon != IntPtr.Zero)
+                {
+                    var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+                    if (GetMonitorInfo(hMon, ref mi))
+                        deviceName = mi.szDevice;
+                }
+            }
+
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+            if (EnumDisplaySettings(deviceName, EnumCurrentSettings, ref dm) && dm.dmDisplayFrequency > 1)
+                return Math.Clamp(dm.dmDisplayFrequency, 30, 90);
+        }
+        catch
+        {
+            // Fall back to standard 60 Hz if display metadata is unavailable.
+        }
+
+        return 60;
+    }
 
     public static bool IsSystemLightTheme()
     {

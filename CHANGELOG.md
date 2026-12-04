@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.3 (2026-12-04)
+- **Display-Synced Fluid Animations**: Removed artificial frame caps so background themes, thumbnail scrolling, update toast countdowns, and install/download progress bars match the active monitor refresh rate smoothly (capped cleanly for battery/CPU efficiency) without choppy stepping.
+- **Cleaner UI Copy**: Simplified Settings, Appearance, and update toast copy to remove technical jargon and status clutter.
+
 ## v1.5.2 (2026-12-04)
 - **14 Token-Driven Background Themes (`AnimatedBackgroundHost` + `BackgroundSceneBuilder`)**: Expanded Appearance backgrounds to include all 12 new themes (`Drifting Gradient Mesh`, `Dim Parallax Starfield`, `Scanline Sweep`, `Rain on Glass`, `Bokeh Dust Motes`, `Isometric Grid Pulse`, `Aurora Bands`, `Topographic Contours`, `Film Grain + Vignette`, `Hex Lattice Travel`, `Ink Bloom`, `Vinyl Groove Rotation`) alongside default `Layered Waves` and zero-motion `Calm Static`, with live muted preview tiles inside **Settings -> Appearance**, automatic pause on blur/minimize/hide, and static mid-frame hold under Windows Reduced Motion.
 - **Clean Shutdown & WebView2 Disposal**: Fixed lingering background processes after exit via `MainWindow.ForceCleanupBeforeExit()`, `App.OnExit` shutdown guards, idempotent `MainViewModel.Dispose()`, and synchronous `WebView2` teardown.

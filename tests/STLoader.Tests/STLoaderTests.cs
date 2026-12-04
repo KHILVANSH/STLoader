@@ -1124,6 +1124,9 @@ public sealed class STLoaderTests : IDisposable
         Assert.False(File.Exists(Path.Combine(docsLuaDir, "1091500.lua")));
         Assert.False(File.Exists(Path.Combine(depotDir, "1091501_9876543210.manifest")));
 
+        // Default fresh config has external SteamTools compatibility fallback enabled by default.
+        Assert.Equal(InjectionEngineMode.SteamToolsFallback, new AppConfig().InjectionMode);
+
         // 3. Fallback toggle switches target to config\stplug-in\1091500.lua.
         config.InjectionMode = InjectionEngineMode.SteamToolsFallback;
         var resFallback = await installer.InstallAsync(new GameResult { AppId = 1091500, Title = "Cyberpunk 2077" },
@@ -1259,6 +1262,23 @@ public sealed class STLoaderTests : IDisposable
                     vm.TickUpdateToast(1.2);
                     Assert.False(vm.IsUpdateToastVisible);
                     Assert.Equal(0.0, vm.UpdateToastRemainingFraction, 2);
+
+                    // Verify monitor refresh rate helper bounds & clean non-technical UI text.
+                    var cappedHz = ThemeService.GetDisplayRefreshRateCapped();
+                    Assert.InRange(cappedHz, 30, 90);
+                    Assert.DoesNotContain("fps", vm.ActiveBackgroundDisplay, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("CPU", vm.ActiveBackgroundDisplay, StringComparison.OrdinalIgnoreCase);
+
+                    // Verify progress smoothing glides cleanly between discrete steps and resets immediately at 0.
+                    vm.InstallProgressPercent = 60;
+                    vm.UpdateDownloadPercent = 80;
+                    Assert.True(vm.StepSmoothProgress(0.016));
+                    Assert.InRange(vm.SmoothInstallProgressPercent, 1.0, 59.0);
+                    Assert.InRange(vm.SmoothUpdateDownloadPercent, 1.0, 79.0);
+                    vm.InstallProgressPercent = 0;
+                    vm.UpdateDownloadPercent = 0;
+                    Assert.Equal(0.0, vm.SmoothInstallProgressPercent);
+                    Assert.Equal(0.0, vm.SmoothUpdateDownloadPercent);
 
                     // Restore Calm default Waves & General section cleanly.
                     vm.SelectedBackgroundStyle = "Waves";

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -102,18 +103,19 @@ public sealed class ResilientHttpClient : IDisposable
                     var partPath = destinationPath + ".part";
                     long written = 0;
                     await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-                    await using (var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                    await using (var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, useAsync: true))
                     {
-                        var buffer = new byte[65536];
-                        long lastReported = 0;
+                        var buffer = new byte[32768];
+                        var lastReportTicks = Stopwatch.GetTimestamp();
                         int read;
                         while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                         {
                             await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                             written += read;
-                            if (written - lastReported >= 131072 || (totalBytes.HasValue && written >= totalBytes.Value))
+                            if (Stopwatch.GetElapsedTime(lastReportTicks).TotalMilliseconds >= 16.0 ||
+                                (totalBytes.HasValue && written >= totalBytes.Value))
                             {
-                                lastReported = written;
+                                lastReportTicks = Stopwatch.GetTimestamp();
                                 progress?.Report((written, totalBytes));
                             }
                         }
