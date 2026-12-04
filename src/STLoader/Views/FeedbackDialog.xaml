@@ -85,6 +85,7 @@
         <Grid Grid.Row="5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
@@ -92,8 +93,16 @@
                     Content="Open GitHub Issues"
                     Style="{StaticResource ToolButton}"
                     Padding="10,5"
+                    Margin="0,0,6,0"
                     Click="OpenGitHubIssues_Click"/>
-            <StackPanel Grid.Column="2" Orientation="Horizontal">
+            <Button x:Name="RetryQueueBtn"
+                    Grid.Column="1"
+                    Content="Retry Queued"
+                    Style="{StaticResource ToolButton}"
+                    Padding="10,5"
+                    Visibility="Collapsed"
+                    Click="RetryQueue_Click"/>
+            <StackPanel Grid.Column="3" Orientation="Horizontal">
                 <Button Content="Close"
                         Style="{StaticResource ToolButton}"
                         Padding="12,5"

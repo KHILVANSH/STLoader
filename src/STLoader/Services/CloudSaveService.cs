@@ -83,21 +83,44 @@ public sealed class CloudSaveService
     public string? ResolveEffectiveBackupRoot()
     {
         if (!string.IsNullOrWhiteSpace(_config.CloudBackup.SyncFolder))
-            return Path.Combine(Path.GetFullPath(_config.CloudBackup.SyncFolder), "STLoader-CloudBackups");
-
-        var detected = DetectLocalCloudFolders();
-        if (detected.Count == 0)
-            return null;
-
-        if (!string.Equals(_config.CloudBackup.Provider, "Auto", StringComparison.OrdinalIgnoreCase))
         {
-            var match = detected.FirstOrDefault(d =>
-                d.Provider.Contains(_config.CloudBackup.Provider, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(match.FolderPath))
-                return Path.Combine(match.FolderPath, "STLoader-CloudBackups");
+            var full = Path.GetFullPath(_config.CloudBackup.SyncFolder);
+            var folderName = Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (folderName.Equals("cloud-saves", StringComparison.OrdinalIgnoreCase) ||
+                folderName.Equals("STLoader-CloudBackups", StringComparison.OrdinalIgnoreCase))
+            {
+                return full;
+            }
+            return Path.Combine(full, "STLoader-CloudBackups");
         }
 
-        return Path.Combine(detected[0].FolderPath, "STLoader-CloudBackups");
+        var detected = DetectLocalCloudFolders();
+        if (detected.Count > 0)
+        {
+            if (!string.Equals(_config.CloudBackup.Provider, "Auto", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = detected.FirstOrDefault(d =>
+                    d.Provider.Contains(_config.CloudBackup.Provider, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(match.FolderPath))
+                    return Path.Combine(match.FolderPath, "STLoader-CloudBackups");
+            }
+
+            return Path.Combine(detected[0].FolderPath, "STLoader-CloudBackups");
+        }
+
+        return Path.Combine(ConfigService.GetDefaultDocumentsWorkspace(), "cloud-saves");
+    }
+
+    public string ResolveAchievementsBackupRoot()
+    {
+        if (!string.IsNullOrWhiteSpace(_config.ConfigFilePath))
+        {
+            var workspace = Path.GetDirectoryName(_config.ConfigFilePath);
+            if (!string.IsNullOrWhiteSpace(workspace))
+                return Path.Combine(workspace, "achievements");
+        }
+
+        return Path.Combine(ConfigService.GetDefaultDocumentsWorkspace(), "achievements");
     }
 
     public async Task<CloudSyncReport> BackupAppAsync(int appId, string? title = null, CancellationToken ct = default)
@@ -158,6 +181,23 @@ public sealed class CloudSaveService
         }, ct).ConfigureAwait(false);
 
         _logger.Info("CLOUDSYNC", $"Created backup archive {zipPath} ({includedRelative.Count} file(s))");
+
+        // Mirror achievement stat binaries to Documents\STLoader\achievements\<appId>\ for easy direct inspection.
+        try
+        {
+            var achFiles = filesToArchive.Where(f => f.RelativePath.StartsWith("appcache", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (achFiles.Count > 0)
+            {
+                var achAppDir = Path.Combine(ResolveAchievementsBackupRoot(), appId.ToString());
+                Directory.CreateDirectory(achAppDir);
+                foreach (var (fullPath, _) in achFiles)
+                    File.Copy(fullPath, Path.Combine(achAppDir, Path.GetFileName(fullPath)), overwrite: true);
+            }
+        }
+        catch
+        {
+            // Non-fatal achievement mirror failure.
+        }
 
         if (useRclone)
         {

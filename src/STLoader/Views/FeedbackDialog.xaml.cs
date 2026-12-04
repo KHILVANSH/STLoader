@@ -37,6 +37,33 @@ public partial class FeedbackDialog : Window
             TitleBox.Text = initialTitle;
         if (!string.IsNullOrWhiteSpace(initialDetails))
             DetailsBox.Text = initialDetails;
+
+        RefreshQueueButton();
+    }
+
+    private void RefreshQueueButton()
+    {
+        var pending = _feedback.GetPendingQueueCount();
+        RetryQueueBtn.Content = $"Retry Queued ({pending})";
+        RetryQueueBtn.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void RetryQueue_Click(object sender, RoutedEventArgs e)
+    {
+        RetryQueueBtn.IsEnabled = false;
+        SubmitBtn.IsEnabled = false;
+        StatusText.Text = "Retrying queued feedback...";
+        try
+        {
+            var (_, _, summary) = await _feedback.FlushQueueAsync();
+            StatusText.Text = summary;
+            RefreshQueueButton();
+        }
+        finally
+        {
+            RetryQueueBtn.IsEnabled = true;
+            SubmitBtn.IsEnabled = true;
+        }
     }
 
     private async void Submit_Click(object sender, RoutedEventArgs e)
@@ -62,6 +89,7 @@ public partial class FeedbackDialog : Window
                 TitleBox.Clear();
                 DetailsBox.Clear();
             }
+            RefreshQueueButton();
         }
         finally
         {

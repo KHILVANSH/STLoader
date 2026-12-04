@@ -221,10 +221,10 @@ public sealed class CacheService
                     }
                 }
 
-                // Keep catalog bounded to 2000 most recent entries.
+                // Keep catalog bounded to 800 most recent entries to limit idle RAM footprint.
                 var pruned = map.Values
                     .OrderByDescending(x => x.CachedAtUtc)
-                    .Take(2000)
+                    .Take(800)
                     .ToList();
 
                 _catalogMemoryCache = pruned;
@@ -306,6 +306,20 @@ public sealed class CacheService
         {
             return LoadCatalogUnsafe().FirstOrDefault(g => g.AppId == appId);
         }
+    }
+
+    public int ClearVolatileCaches()
+    {
+        var deleted = 0;
+        foreach (var dir in new[] { _searchDir, _probeDir, _posterDir, _metadataDir })
+        {
+            if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try { File.Delete(f); deleted++; } catch { /* Skip locked files */ }
+            }
+        }
+        return deleted;
     }
 
     public ArtifactBundle? TryLoadCachedArtifacts(int appId)

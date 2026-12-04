@@ -843,6 +843,220 @@ public sealed class STLoaderTests : IDisposable
         Assert.Contains("InvalidOperationException", artifact.SanitizedReport);
     }
 
+    [Fact]
+    public async Task FeedbackService_RetriesTransient500SurfacesServerErrorAndQueuesOffline()
+    {
+        var config = new AppConfig { SteamPath = _tempDir, FeedbackEndpointUrl = "https://feedback.example.invalid/submit" };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var queueDir = Path.Combine(_tempDir, "queue");
+
+        // 1. Forced 500 twice then 201 Created -> retries and succeeds without queuing.
+        var attempts = 0;
+        var retryHandler = new StubHandler(_ =>
+        {
+            attempts++;
+            return attempts < 3
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("Temporary worker glitch") }
+                : new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"html_url":"https://github.com/KHILVANSH/STLoader/issues/99"}""") };
+        });
+
+        var svcRetry = new FeedbackService(config, logger, retryHandler, queueDir, (_, _) => Task.CompletedTask);
+        var okRes = await svcRetry.SubmitAsync("bug", "Retry test", "Details", includeDiagnostics: false);
+        Assert.True(okRes.Succeeded);
+        Assert.Equal(3, attempts);
+        Assert.Equal(0, svcRetry.GetPendingQueueCount());
+
+        // 2. Persistent 500 -> surfaces exact server text and queues offline, then FlushQueue sends once server recovers.
+        var recover = false;
+        var queueHandler = new StubHandler(_ => recover
+            ? new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("""{"html_url":"https://github.com/KHILVANSH/STLoader/issues/100"}""") }
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("Server missing GITHUB_TOKEN secret") });
+
+        var svcQueue = new FeedbackService(config, logger, queueHandler, queueDir, (_, _) => Task.CompletedTask);
+        var failRes = await svcQueue.SubmitAsync("bug", new string('A', 200), "Body", includeDiagnostics: false);
+        Assert.False(failRes.Succeeded);
+        Assert.True(failRes.QueuedOffline);
+        Assert.Contains("HTTP 500: Server missing GITHUB_TOKEN secret", failRes.Message);
+        Assert.Equal(1, svcQueue.GetPendingQueueCount());
+
+        recover = true;
+        var (sent, remaining, _) = await svcQueue.FlushQueueAsync();
+        Assert.Equal(1, sent);
+        Assert.Equal(0, remaining);
+        Assert.Equal(0, svcQueue.GetPendingQueueCount());
+    }
+
+    [Fact]
+    public void NavigationHistory_SupportsBackForwardBoundsAndFlatHeapOver100Cycles()
+    {
+        // Exercise 100 tab/panel navigation transitions via Dispatcher-less MainViewModel state checks if STA is needed,
+        // or run on an STA thread with Application resources initialized.
+        Exception? threadEx = null;
+        var t = new Thread(() =>
+        {
+            try
+            {
+                using var vm = new STLoader.ViewModels.MainViewModel();
+                Assert.False(vm.CanNavigateBack);
+                Assert.False(vm.CanNavigateForward);
+                Assert.False(vm.NavigateBack());
+                Assert.False(vm.NavigateForward());
+
+                vm.ActiveTab = ViewTabMode.Categories;
+                vm.ActiveTab = ViewTabMode.History;
+                vm.ActiveTab = ViewTabMode.Settings;
+                Assert.True(vm.CanNavigateBack);
+
+                Assert.True(vm.NavigateBack());
+                Assert.Equal(ViewTabMode.History, vm.ActiveTab);
+                Assert.True(vm.CanNavigateForward);
+
+                Assert.True(vm.NavigateBack());
+                Assert.Equal(ViewTabMode.Categories, vm.ActiveTab);
+
+                Assert.True(vm.NavigateForward());
+                Assert.Equal(ViewTabMode.History, vm.ActiveTab);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                var baseMem = GC.GetTotalMemory(true);
+
+                for (var i = 0; i < 100; i++)
+                {
+                    vm.ActiveTab = (i % 4) switch
+                    {
+                        0 => ViewTabMode.Search,
+                        1 => ViewTabMode.Categories,
+                        2 => ViewTabMode.History,
+                        _ => ViewTabMode.Loaded
+                    };
+                }
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                var afterMem = GC.GetTotalMemory(true);
+                // Heap stays strictly bounded across 100 navigation cycles.
+                Assert.True(afterMem <= Math.Max(baseMem * 1.25, baseMem + 2_000_000));
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Assert.Null(threadEx);
+    }
+
+    [Fact]
+    public void ConfigService_CreatesDocumentsTreeMigratesIdempotentlyAndSetsCloudDefaults()
+    {
+        var legacyDir = Path.Combine(_tempDir, "legacy");
+        var docsDir = Path.Combine(_tempDir, "docs", "STLoader");
+        Directory.CreateDirectory(Path.Combine(legacyDir, "downloads"));
+        Directory.CreateDirectory(Path.Combine(legacyDir, "logs"));
+        File.WriteAllText(Path.Combine(legacyDir, "downloads", "814380.lua"), "addappid(814380)\n");
+        File.WriteAllText(Path.Combine(legacyDir, "logs", "old.log"), "old-entry");
+
+        var cfgSvc = new ConfigService(legacyDir, docsDir);
+        var cfg = cfgSvc.LoadOrCreate();
+
+        foreach (var sub in ConfigService.WorkspaceSubfolders)
+            Assert.True(Directory.Exists(Path.Combine(docsDir, sub)));
+
+        Assert.True(File.Exists(Path.Combine(docsDir, "lua-scripts", "814380.lua")));
+        Assert.True(File.Exists(Path.Combine(docsDir, "logs", "old.log")));
+        Assert.Equal("lua-scripts", cfg.DownloadDir);
+        Assert.Equal(Path.Combine(docsDir, "cloud-saves"), cfg.CloudBackup.SyncFolder);
+
+        // Second migration pass changes nothing (returns 0 files copied).
+        Assert.Equal(0, ConfigService.MigrateLegacyDataIdempotently(legacyDir, docsDir));
+    }
+
+    [Fact]
+    public async Task SteamRepairService_DetectsSeveritiesDryRunPreservesDiskAndSafeFixRepairs()
+    {
+        var steamDir = Path.Combine(_tempDir, "SteamP5");
+        var stPluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        var depotDir = Path.Combine(steamDir, "depotcache");
+        var steamApps = Path.Combine(steamDir, "steamapps");
+        Directory.CreateDirectory(stPluginDir);
+        Directory.CreateDirectory(depotDir);
+        Directory.CreateDirectory(steamApps);
+
+        File.WriteAllText(Path.Combine(steamDir, "steam.exe"), "stub");
+        File.WriteAllText(Path.Combine(steamDir, "hid.dll"), "stub");
+
+        // Breakage 1: misplaced .lua in depotcache
+        var misplacedPath = Path.Combine(depotDir, "1091500.lua");
+        File.WriteAllText(misplacedPath, "addappid(1091500)\n");
+        // Breakage 2: BootStrapperInhibitAll in steam.cfg
+        var steamCfgPath = Path.Combine(steamDir, "steam.cfg");
+        File.WriteAllText(steamCfgPath, "BootStrapperInhibitAll=enable\nVerboseLogging=1\n");
+        // Breakage 3: absent depot content folder referenced in appmanifest + corrupt VDF syntax
+        File.WriteAllText(Path.Combine(steamApps, "appmanifest_12345.acf"), "\"AppState\" { \"installdir\" \"MissingGameDir\" }");
+        File.WriteAllText(Path.Combine(steamDir, "config", "config.vdf"), "\"InstallConfigStore\" { \"unclosed\" ");
+
+        var config = new AppConfig { SteamPath = steamDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        using var http = new ResilientHttpClient(config, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var repair = new SteamRepairService(config, http, new BackupService(Path.Combine(_tempDir, "backups"), logger), logger, Path.Combine(_tempDir, "downloads"));
+
+        var checks = repair.Diagnose();
+        Assert.Contains(checks, c => c.Name == "Absent Depot Content" && !c.Healthy && c.Severity == DiagnosticSeverity.Warning);
+        Assert.Contains(checks, c => c.Name == "Corrupt Steam Configs (VDF)" && !c.Healthy && c.Severity == DiagnosticSeverity.Critical);
+
+        // Dry run must NOT mutate disk.
+        var dryRes = await repair.RepairSteamToolsArtifactsAsync(CancellationToken.None, dryRun: true);
+        Assert.True(dryRes.Succeeded);
+        Assert.Contains("[DRY-RUN]", dryRes.Summary);
+        Assert.True(File.Exists(misplacedPath));
+        Assert.Contains("BootStrapperInhibitAll", File.ReadAllText(steamCfgPath));
+
+        // Safe fix mutates and resolves both misplaced lua & steam.cfg flag.
+        var fixRes = await repair.RepairSteamToolsArtifactsAsync(CancellationToken.None, dryRun: false);
+        Assert.True(fixRes.Succeeded);
+        Assert.False(File.Exists(misplacedPath));
+        Assert.True(File.Exists(Path.Combine(stPluginDir, "1091500.lua")));
+        Assert.DoesNotContain("BootStrapperInhibitAll", File.ReadAllText(steamCfgPath));
+    }
+
+    [Fact]
+    public void SettingsOverhaul_HidesGlobalChromeAndPersistsSubAreaAndBackgroundStyle()
+    {
+        Exception? threadEx = null;
+        var t = new Thread(() =>
+        {
+            try
+            {
+                using var vm = new STLoader.ViewModels.MainViewModel();
+                Assert.True(vm.ShowGlobalChrome);
+
+                vm.ActiveTab = ViewTabMode.Settings;
+                Assert.False(vm.ShowGlobalChrome);
+
+                vm.SelectedSettingsSection = "Repair";
+                Assert.True(vm.IsSettingsRepair);
+
+                vm.SelectedBackgroundStyle = "Aurora";
+                Assert.True(vm.IsBgAurora);
+
+                vm.ExitSettingsView();
+                Assert.True(vm.ShowGlobalChrome);
+                Assert.NotEqual(ViewTabMode.Settings, vm.ActiveTab);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Assert.Null(threadEx);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

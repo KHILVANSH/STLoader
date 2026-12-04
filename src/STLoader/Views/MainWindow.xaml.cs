@@ -54,6 +54,13 @@ public partial class MainWindow : Window
             var sv = FindVisualChild<ScrollViewer>(ResultsList);
             if (sv is not null)
                 sv.ScrollChanged += ResultsList_ScrollChanged;
+
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                WaveStoryboard?.Pause();
+                AuroraStoryboard?.Pause();
+                MeshStoryboard?.Pause();
+            }
         };
         Closed += (_, _) =>
         {
@@ -107,10 +114,13 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private bool HandleMouseNavigationButton(bool isForward)
+    private bool HandleMouseNavigationButton(bool isForward, DependencyObject? source = null)
     {
+        if (IsTextInputFocused() || IsElementInsideTextInput(source))
+            return false;
+
         var now = Environment.TickCount64;
-        if (now - _lastMouseNavTick < 130)
+        if (now - _lastMouseNavTick < 150)
             return true;
 
         _lastMouseNavTick = now;
@@ -122,30 +132,21 @@ public partial class MainWindow : Window
             return true;
         }
 
-        if (!isForward)
-        {
-            if (_vm.IsConfirmOpen && !_vm.IsInstalling)
-            {
-                StopWebViewVideo();
-                _vm.CloseConfirmPanel();
-                FocusSelectedCardOrList();
-                return true;
-            }
-            if (_vm.IsSettingsTab || _vm.IsCategoriesTab || _vm.IsHistoryTab || _vm.IsLoadedTab)
-            {
-                _vm.ActiveTab = ViewTabMode.Search;
-                return true;
-            }
-        }
-        else
-        {
-            if (!_vm.IsConfirmOpen && _vm.SelectedGame is not null && _vm.ShowResultsGrid)
-            {
-                _vm.OpenConfirmFor(_vm.SelectedGame);
-                return true;
-            }
-        }
+        StopWebViewVideo();
+        var navigated = isForward ? _vm.NavigateForward() : _vm.NavigateBack();
+        if (navigated && !_vm.IsConfirmOpen && _vm.ShowResultsGrid)
+            FocusSelectedCardOrList();
+        return navigated;
+    }
 
+    private static bool IsElementInsideTextInput(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox)
+                return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
         return false;
     }
 
@@ -186,7 +187,7 @@ public partial class MainWindow : Window
         if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
             return;
 
-        if (HandleMouseNavigationButton(isForward: e.ChangedButton == MouseButton.XButton2))
+        if (HandleMouseNavigationButton(isForward: e.ChangedButton == MouseButton.XButton2, e.OriginalSource as DependencyObject))
             e.Handled = true;
     }
 
@@ -575,7 +576,16 @@ public partial class MainWindow : Window
 
     private void OpenCrashLogsFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dir = _vm.CrashLogDirDisplay;
+        OpenFolderInExplorer(_vm.CrashLogDirDisplay, "Crash logs");
+    }
+
+    private void OpenWorkspaceFolder_Click(object sender, RoutedEventArgs e)
+    {
+        OpenFolderInExplorer(_vm.WorkspaceRootDisplay, "STLoader workspace");
+    }
+
+    private void OpenFolderInExplorer(string dir, string label)
+    {
         try
         {
             Directory.CreateDirectory(dir);
@@ -583,7 +593,7 @@ public partial class MainWindow : Window
         }
         catch
         {
-            _vm.StatusMessage = $"Crash logs directory: {dir}";
+            _vm.StatusMessage = $"{label} directory: {dir}";
         }
     }
 

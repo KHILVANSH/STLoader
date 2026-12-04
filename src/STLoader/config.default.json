@@ -1,6 +1,6 @@
 {
   "SteamPath": "",
-  "DownloadDir": "downloads",
+  "DownloadDir": "lua-scripts",
   "CacheDir": "cache",
   "BackupDir": "backups",
   "LogDir": "logs",

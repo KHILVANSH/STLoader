@@ -14,7 +14,7 @@ public sealed class PosterService
     private readonly AppConfig _config;
     private readonly CacheService _cache;
     private readonly ResilientHttpClient _http;
-    private readonly SemaphoreSlim _concurrency = new(6, 6);
+    private readonly SemaphoreSlim _concurrency = new(4, 4);
 
     public PosterService(AppConfig config, CacheService cache, ResilientHttpClient http)
     {
@@ -23,12 +23,12 @@ public sealed class PosterService
         _http = http;
     }
 
-    public async Task<BitmapImage?> GetPosterAsync(GameResult game, CancellationToken ct = default)
+    public async Task<BitmapImage?> GetPosterAsync(GameResult game, CancellationToken ct = default, int decodePixelWidth = 180)
     {
         var cached = _cache.TryReadPoster(game.AppId);
         if (cached is not null)
         {
-            return DecodeBitmap(cached);
+            return DecodeBitmap(cached, decodePixelWidth);
         }
 
         await _concurrency.WaitAsync(ct).ConfigureAwait(false);
@@ -36,7 +36,7 @@ public sealed class PosterService
         {
             cached = _cache.TryReadPoster(game.AppId);
             if (cached is not null)
-                return DecodeBitmap(cached);
+                return DecodeBitmap(cached, decodePixelWidth);
 
             var candidates = new List<string?>
             {
@@ -56,7 +56,7 @@ public sealed class PosterService
                 if (!res.Success || res.Bytes is null || res.Bytes.Length < 256)
                     continue;
 
-                var bmp = DecodeBitmap(res.Bytes);
+                var bmp = DecodeBitmap(res.Bytes, decodePixelWidth);
                 if (bmp is not null)
                 {
                     _cache.SavePoster(game.AppId, res.Bytes);
@@ -76,7 +76,7 @@ public sealed class PosterService
         }
     }
 
-    private static BitmapImage? DecodeBitmap(byte[] bytes)
+    private static BitmapImage? DecodeBitmap(byte[] bytes, int decodePixelWidth)
     {
         try
         {
@@ -85,6 +85,8 @@ public sealed class PosterService
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            if (decodePixelWidth > 0)
+                bitmap.DecodePixelWidth = decodePixelWidth;
             bitmap.StreamSource = ms;
             bitmap.EndInit();
             bitmap.Freeze();

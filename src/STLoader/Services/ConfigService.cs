@@ -17,28 +17,157 @@ public sealed class ConfigService
         PropertyNameCaseInsensitive = true
     };
 
+    public static readonly string[] WorkspaceSubfolders =
+    [
+        "cloud-saves",
+        "achievements",
+        "lua-scripts",
+        "backups",
+        "logs",
+        "themes",
+        "crashlogs",
+        "cache"
+    ];
+
     public string BaseDirectory { get; }
     public string WritableDataDirectory { get; }
 
-    public ConfigService(string? baseDirectory = null)
+    public ConfigService(string? baseDirectory = null, string? documentsWorkspaceOverride = null)
     {
         BaseDirectory = string.IsNullOrWhiteSpace(baseDirectory)
             ? AppContext.BaseDirectory
             : Path.GetFullPath(baseDirectory);
 
-        WritableDataDirectory = IsDirectoryWritable(BaseDirectory)
-            ? BaseDirectory
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "STLoader");
+        if (!string.IsNullOrWhiteSpace(documentsWorkspaceOverride))
+        {
+            WritableDataDirectory = Path.GetFullPath(documentsWorkspaceOverride);
+        }
+        else if (string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            var docsRoot = GetDefaultDocumentsWorkspace();
+            WritableDataDirectory = IsDirectoryWritable(docsRoot)
+                ? docsRoot
+                : Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "STLoader");
+        }
+        else
+        {
+            WritableDataDirectory = IsDirectoryWritable(BaseDirectory)
+                ? BaseDirectory
+                : Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "STLoader");
+        }
 
+        EnsureWorkspaceTree();
+
+        if (!string.Equals(BaseDirectory.TrimEnd('\\'), WritableDataDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        {
+            MigrateLegacyDataIdempotently(BaseDirectory, WritableDataDirectory);
+        }
+    }
+
+    public static string GetDefaultDocumentsWorkspace()
+    {
+        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrWhiteSpace(docs))
+            docs = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.Combine(docs, "STLoader");
+    }
+
+    public void EnsureWorkspaceTree()
+    {
         try
         {
             Directory.CreateDirectory(WritableDataDirectory);
+            foreach (var sub in WorkspaceSubfolders)
+                Directory.CreateDirectory(Path.Combine(WritableDataDirectory, sub));
         }
         catch
         {
-            // Keep BaseDirectory as fallback.
+            // Keep running even if a subfolder is read-only.
+        }
+    }
+
+    /// <summary>
+    /// Idempotently copies existing portable data/config from the legacy executable folder
+    /// into the Documents\STLoader structure without overwriting already-migrated files.
+    /// </summary>
+    public static int MigrateLegacyDataIdempotently(string sourceRoot, string targetRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sourceRoot) || string.IsNullOrWhiteSpace(targetRoot) ||
+            string.Equals(sourceRoot.TrimEnd('\\'), targetRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ||
+            !Directory.Exists(sourceRoot))
+        {
+            return 0;
+        }
+
+        var copied = 0;
+        copied += CopyFileIfMissing(Path.Combine(sourceRoot, "config.json"), Path.Combine(targetRoot, "config.json"));
+
+        (string SrcSub, string DstSub)[] folderMappings =
+        [
+            ("downloads", "lua-scripts"),
+            ("lua-scripts", "lua-scripts"),
+            ("backups", "backups"),
+            ("logs", "logs"),
+            ("crashlogs", "crashlogs"),
+            ("cache", "cache"),
+            ("themes", "themes"),
+            ("cloud-saves", "cloud-saves"),
+            ("achievements", "achievements")
+        ];
+
+        foreach (var (srcSub, dstSub) in folderMappings)
+        {
+            var srcDir = Path.Combine(sourceRoot, srcSub);
+            if (!Directory.Exists(srcDir))
+                continue;
+
+            var dstDir = Path.Combine(targetRoot, dstSub);
+            copied += CopyDirectoryMissingFiles(srcDir, dstDir);
+        }
+
+        return copied;
+    }
+
+    private static int CopyDirectoryMissingFiles(string srcDir, string dstDir)
+    {
+        var count = 0;
+        try
+        {
+            Directory.CreateDirectory(dstDir);
+            foreach (var file in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(srcDir, file);
+                var target = Path.Combine(dstDir, rel);
+                count += CopyFileIfMissing(file, target);
+            }
+        }
+        catch
+        {
+            // Skip inaccessible legacy folders.
+        }
+        return count;
+    }
+
+    private static int CopyFileIfMissing(string srcFile, string dstFile)
+    {
+        try
+        {
+            if (!File.Exists(srcFile) || File.Exists(dstFile))
+                return 0;
+
+            var dir = Path.GetDirectoryName(dstFile);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            File.Copy(srcFile, dstFile, overwrite: false);
+            return 1;
+        }
+        catch
+        {
+            return 0;
         }
     }
 
@@ -68,6 +197,17 @@ public sealed class ConfigService
         config.CloudBackup ??= new CloudBackupConfig();
         config.CloudBackup.PerAppRules ??= [];
         config.ConfigFilePath = configPath;
+
+        if (string.IsNullOrWhiteSpace(config.DownloadDir) ||
+            string.Equals(config.DownloadDir, "downloads", StringComparison.OrdinalIgnoreCase))
+        {
+            config.DownloadDir = "lua-scripts";
+        }
+
+        if (string.IsNullOrWhiteSpace(config.CloudBackup.SyncFolder))
+        {
+            config.CloudBackup.SyncFolder = Path.Combine(WritableDataDirectory, "cloud-saves");
+        }
 
         if (string.IsNullOrWhiteSpace(config.SteamPath) || !Directory.Exists(config.SteamPath))
         {

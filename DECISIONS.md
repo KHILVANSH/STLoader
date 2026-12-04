@@ -23,7 +23,13 @@ This document records every assumption and pragmatic technical choice made while
 ## 5. Feedback System Architecture (Option 2 Serverless Proxy)
 - Added `FeedbackDialog` + `FeedbackService` posting sanitized feedback/diagnostics to `FeedbackEndpointUrl`, paired with a ready-to-deploy Cloudflare Worker template in `docs/feedback-worker/worker.js`. The Fine-Grained GitHub PAT (`issues:write`) is kept exclusively in Cloudflare Worker secrets (`wrangler secret put GITHUB_TOKEN`) and never embedded in the public repository or compiled executable.
 
-## 5. Prerequisites, Updates, Toast, Cloud Sync & Credits
+## 6. Performance, Memory Footprint & Diagnostics (P1)
+- **WPF Software Render Mode (`RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly`)**: On Intel Arc / Iris GPUs, WPF's D3D9 pipeline (`igc1464.dll`, `igd9trinity64.dll`) consumed ~330+ MB of private/working-set driver overhead at idle (`494.6 MB WS / 417.3 MB Private`). Switching the WPF shell to `SoftwareOnly` while keeping `WebView2` video on-demand reduced idle RAM to **~150.7 MB WS / ~73.9 MB Private** (-69.5% WS / -82.3% Private).
+- **Bitmap Decode Bounds & Wave Frame Rate**: `PosterService.DecodeBitmap` caps `DecodePixelWidth` (`180px` cards, `280px` categories), off-screen posters offload when scrolled or leaving Categories, and ambient wave `Storyboard` runs at `12fps` cleanly.
+- **Navigation History**: `MainViewModel` maintains bounded Back/Forward stacks (`_navBackStack` / `_navForwardStack`) ignoring text-input sources and staying inert at boundaries.
+- **Feedback Resilience**: `FeedbackService` caps payloads (`120` title / `4000` body / `3000` diagnostics), retries transient failures with exponential backoff + jitter, exposes exact server error details, and queues offline failures to `feedback-queue.json`.
+
+## 7. Prerequisites, Updates, Toast, Cloud Sync & Credits
 - **First-Load Prerequisites**: Checks `.NET 8.0 Desktop Runtime (x64)`, `Steam Client`, `SteamTools`, and `Edge WebView2 Runtime`, prompting with official download links or close option if any are missing.
 - **Auto-Update & Top-Right Toast**: `AutoUpdateFromRepo` defaults to `false`; `ShowUpdateToastNotifications` defaults to `true` with a `"Turn Off Toast"` button directly on the top-right toast and a toggle in **Settings -> Updates & Notifications**.
 - **Loaded Per-Game Cloud Toggles & Credits**: `Loaded` cards store per-AppID `SyncSaves`/`SyncAchievements`/`SyncFiles` rules, and **Settings** includes guided Cloud Sync setup instructions plus a **Credits** section.

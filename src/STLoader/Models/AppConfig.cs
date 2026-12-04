@@ -15,12 +15,14 @@ public enum ThemePreference
 public sealed class AppConfig
 {
     public string SteamPath { get; set; } = string.Empty;
-    public string DownloadDir { get; set; } = "downloads";
+    public string DownloadDir { get; set; } = "lua-scripts";
     public string CacheDir { get; set; } = "cache";
     public string BackupDir { get; set; } = "backups";
     public string LogDir { get; set; } = "logs";
 
     public ThemePreference Theme { get; set; } = ThemePreference.SystemDefault;
+    public string BackgroundStyle { get; set; } = "Waves";
+    public string LastSettingsSection { get; set; } = "General";
     public bool ShowNsfwContent { get; set; } = false;
     public bool AutoUpdateFromRepo { get; set; } = false;
     public bool ShowUpdateToastNotifications { get; set; } = true;

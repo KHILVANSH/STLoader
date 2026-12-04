@@ -30,29 +30,31 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Layered Translucent Wavy Vector Background (Gentle Slow Drift) -->
-        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False">
-            <Canvas Width="1600" Height="900" ClipToBounds="True">
+        <!-- P4 Subtle Animated Background Themes (12fps, Token-Driven Dark & Light, honors Reduced Motion) -->
+        <!-- 1. Waves -->
+        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
+                 Visibility="{Binding IsBgWaves, Converter={StaticResource BoolToVis}}">
+            <Canvas x:Name="WaveCanvas" Width="1200" Height="675" ClipToBounds="True">
                 <Canvas.Triggers>
                     <EventTrigger RoutedEvent="Canvas.Loaded">
-                        <BeginStoryboard>
-                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
-                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="X" From="-36" To="36" Duration="0:0:28">
+                        <BeginStoryboard x:Name="WaveBeginStoryboard">
+                            <Storyboard x:Name="WaveStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="X" From="-28" To="28" Duration="0:0:28">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="Y" From="0" To="14" Duration="0:0:21">
+                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="Y" From="0" To="10" Duration="0:0:21">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="X" From="38" To="-38" Duration="0:0:35">
+                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="X" From="30" To="-30" Duration="0:0:35">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="Y" From="12" To="-10" Duration="0:0:26">
+                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="Y" From="9" To="-8" Duration="0:0:26">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave3Shift" Storyboard.TargetProperty="X" From="-28" To="28" Duration="0:0:32">
+                                <DoubleAnimation Storyboard.TargetName="Wave3Shift" Storyboard.TargetProperty="X" From="-22" To="22" Duration="0:0:32">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave4Shift" Storyboard.TargetProperty="X" From="24" To="-24" Duration="0:0:40">
+                                <DoubleAnimation Storyboard.TargetName="Wave4Shift" Storyboard.TargetProperty="X" From="18" To="-18" Duration="0:0:40">
                                     <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
                                 </DoubleAnimation>
                             </Storyboard>
@@ -60,38 +62,99 @@
                     </EventTrigger>
                 </Canvas.Triggers>
                 <Path Fill="{DynamicResource WaveBrush1}"
-                      Data="M -180,580 C 240,350 560,720 940,460 C 1240,250 1480,420 1780,260 L 1780,960 L -180,960 Z">
-                    <Path.RenderTransform>
-                        <TranslateTransform x:Name="Wave1Shift"/>
-                    </Path.RenderTransform>
+                      Data="M -140,435 C 180,262 420,540 705,345 C 930,187 1110,315 1340,195 L 1340,720 L -140,720 Z">
+                    <Path.RenderTransform><TranslateTransform x:Name="Wave1Shift"/></Path.RenderTransform>
                 </Path>
                 <Path Fill="{DynamicResource WaveBrush2}"
-                      Data="M -180,680 C 310,490 650,800 1020,520 C 1280,320 1490,510 1780,380 L 1780,960 L -180,960 Z">
-                    <Path.RenderTransform>
-                        <TranslateTransform x:Name="Wave2Shift"/>
-                    </Path.RenderTransform>
+                      Data="M -140,510 C 232,367 487,600 765,390 C 960,240 1117,382 1340,285 L 1340,720 L -140,720 Z">
+                    <Path.RenderTransform><TranslateTransform x:Name="Wave2Shift"/></Path.RenderTransform>
                 </Path>
                 <Path Fill="{DynamicResource WaveBrush3}"
-                      Data="M -180,340 C 280,510 620,160 980,390 C 1290,580 1490,260 1780,340 L 1780,520 C 1450,460 1230,680 910,490 C 570,290 260,600 -180,450 Z">
-                    <Path.RenderTransform>
-                        <TranslateTransform x:Name="Wave3Shift"/>
-                    </Path.RenderTransform>
+                      Data="M -140,255 C 210,382 465,120 735,292 C 967,435 1117,195 1340,255 L 1340,390 C 1087,345 922,510 682,367 C 427,217 195,450 -140,337 Z">
+                    <Path.RenderTransform><TranslateTransform x:Name="Wave3Shift"/></Path.RenderTransform>
                 </Path>
                 <Path Fill="{DynamicResource WaveBrush4}"
-                      Data="M -180,760 C 360,620 740,860 1120,640 C 1360,500 1520,620 1780,560 L 1780,960 L -180,960 Z">
-                    <Path.RenderTransform>
-                        <TranslateTransform x:Name="Wave4Shift"/>
-                    </Path.RenderTransform>
+                      Data="M -140,570 C 270,465 555,645 840,480 C 1020,375 1140,465 1340,420 L 1340,720 L -140,720 Z">
+                    <Path.RenderTransform><TranslateTransform x:Name="Wave4Shift"/></Path.RenderTransform>
                 </Path>
             </Canvas>
         </Viewbox>
 
-        <!-- Row 0: Single Search Header + Dark/Light Sort + View Tabs -->
+        <!-- 2. Aurora -->
+        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
+                 Visibility="{Binding IsBgAurora, Converter={StaticResource BoolToVis}}">
+            <Canvas x:Name="AuroraCanvas" Width="1200" Height="675" ClipToBounds="True">
+                <Canvas.Triggers>
+                    <EventTrigger RoutedEvent="Canvas.Loaded">
+                        <BeginStoryboard>
+                            <Storyboard x:Name="AuroraStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetName="Aurora1Shift" Storyboard.TargetProperty="X" From="-40" To="45" Duration="0:0:24">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Aurora1Shift" Storyboard.TargetProperty="Y" From="-18" To="22" Duration="0:0:19">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Aurora2Shift" Storyboard.TargetProperty="X" From="38" To="-42" Duration="0:0:29">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Aurora2Shift" Storyboard.TargetProperty="Y" From="16" To="-20" Duration="0:0:22">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </Canvas.Triggers>
+                <Ellipse Width="780" Height="420" Canvas.Left="-120" Canvas.Top="280" Fill="{DynamicResource WaveBrush1}" Opacity="0.72">
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="Aurora1Shift"/></Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse Width="820" Height="450" Canvas.Left="520" Canvas.Top="-110" Fill="{DynamicResource WaveBrush2}" Opacity="0.72">
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="Aurora2Shift"/></Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse Width="640" Height="360" Canvas.Left="280" Canvas.Top="180" Fill="{DynamicResource WaveBrush3}" Opacity="0.5"/>
+            </Canvas>
+        </Viewbox>
+
+        <!-- 3. Geometric Mesh -->
+        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
+                 Visibility="{Binding IsBgMesh, Converter={StaticResource BoolToVis}}">
+            <Canvas x:Name="MeshCanvas" Width="1200" Height="675" ClipToBounds="True">
+                <Canvas.Triggers>
+                    <EventTrigger RoutedEvent="Canvas.Loaded">
+                        <BeginStoryboard>
+                            <Storyboard x:Name="MeshStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetName="Mesh1Shift" Storyboard.TargetProperty="X" From="-24" To="24" Duration="0:0:22">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                                <DoubleAnimation Storyboard.TargetName="Mesh2Shift" Storyboard.TargetProperty="Y" From="-16" To="18" Duration="0:0:27">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </Canvas.Triggers>
+                <Polygon Points="-80,675 340,260 820,490 1280,140 1280,675" Fill="{DynamicResource WaveBrush1}" Opacity="0.68">
+                    <Polygon.RenderTransform><TranslateTransform x:Name="Mesh1Shift"/></Polygon.RenderTransform>
+                </Polygon>
+                <Polygon Points="-80,210 460,420 960,120 1280,360 1280,675 -80,675" Fill="{DynamicResource WaveBrush2}" Opacity="0.54">
+                    <Polygon.RenderTransform><TranslateTransform x:Name="Mesh2Shift"/></Polygon.RenderTransform>
+                </Polygon>
+                <Polygon Points="180,675 680,340 1280,520 1280,675" Fill="{DynamicResource WaveBrush4}" Opacity="0.52"/>
+            </Canvas>
+        </Viewbox>
+
+        <!-- 4. Static Calm Glow (0% Animation CPU) -->
+        <Border Grid.RowSpan="5" IsHitTestVisible="False"
+                Background="{DynamicResource WaveBrush1}"
+                Opacity="0.16"
+                Visibility="{Binding IsBgStatic, Converter={StaticResource BoolToVis}}"/>
+
+        <!-- Row 0: Single Search Header + Dark/Light Sort + View Tabs (hidden inside Settings route) -->
         <Border Grid.Row="0"
                 Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderDefault}"
                 BorderThickness="0,0,0,1"
-                Padding="12,8">
+                Padding="12,8"
+                Visibility="{Binding ShowGlobalChrome, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -184,12 +247,13 @@
             </Grid>
         </Border>
 
-        <!-- Row 1: Dense Environment & Cloud Sync Strip -->
+        <!-- Row 1: Dense Environment & Cloud Sync Strip (hidden inside Settings route) -->
         <Border Grid.Row="1"
                 Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}"
                 BorderThickness="0,0,0,1"
-                Padding="12,5">
+                Padding="12,5"
+                Visibility="{Binding ShowGlobalChrome, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -242,7 +306,7 @@
                 BorderBrush="{DynamicResource BorderDefault}"
                 BorderThickness="0,0,0,1"
                 Padding="12,8"
-                Visibility="{Binding IsCloudPanelOpen, Converter={StaticResource BoolToVis}}">
+                Visibility="{Binding ShowCloudSyncBar, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -408,7 +472,7 @@
                                         <Grid>
                                             <Image Source="{Binding Poster}"
                                                    Stretch="UniformToFill"
-                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   RenderOptions.BitmapScalingMode="Linear"
                                                    Visibility="{Binding HasPoster, Converter={StaticResource BoolToVis}}"/>
 
                                             <!-- Lightweight Skeleton Placeholder when card is scrolled offscreen -->
@@ -1124,306 +1188,479 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Dedicated Settings Area -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                          Visibility="{Binding IsSettingsTab, Converter={StaticResource BoolToVis}}">
-                <StackPanel Margin="16" MaxWidth="860" HorizontalAlignment="Left">
-                    <TextBlock Text="SETTINGS" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12"/>
+            <!-- Dedicated Two-Pane Settings Layout (Global Chrome Hidden) -->
+            <Grid Visibility="{Binding IsSettingsTab, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="196"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                    <!-- Appearance, Theme & Content Filtering -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="APPEARANCE &amp; CONTENT" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
-                                <TextBlock Text="Application Theme:" Width="160" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <ComboBox ItemsSource="{Binding ThemeOptions}"
-                                          SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                                          Style="{StaticResource ThemedCombo}"
-                                          Width="180"/>
-                                <TextBlock Text="Default follows Windows system theme." Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                            </StackPanel>
-
-                            <CheckBox Content="Show NSFW / Adult-Only content in search results (Off by default)"
-                                      IsChecked="{Binding ShowNsfwContent, Mode=TwoWay}"
-                                      Foreground="{DynamicResource TextPrimary}"/>
+                <!-- Settings Header Bar -->
+                <Border Grid.Row="0" Grid.ColumnSpan="2"
+                        Background="{DynamicResource BgPanel}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        Padding="14,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Content="&lt;  Back to Library"
+                                Style="{StaticResource ToolButton}"
+                                Padding="12,5"
+                                FontSize="12"
+                                Command="{Binding BackFromSettingsCommand}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <TextBlock Text="SETTINGS" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text=" / " FontSize="13" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock Text="{Binding SelectedSettingsSection}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
                         </StackPanel>
-                    </Border>
+                        <Button Grid.Column="2"
+                                Content="Open Main Folder"
+                                Style="{StaticResource ToolButton}"
+                                Padding="10,4"
+                                FontSize="11"
+                                Click="OpenWorkspaceFolder_Click"/>
+                    </Grid>
+                </Border>
 
-                    <!-- Cloud Save & Achievement Backup (Guided 3-Step Setup) -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="CLOUD SAVE &amp; ACHIEVEMENT BACKUP" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                <!-- Settings Left Sub-Area Navigation Rail -->
+                <Border Grid.Row="1" Grid.Column="0"
+                        Background="{DynamicResource BgPanel}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,1,0"
+                        Padding="10,12">
+                    <StackPanel>
+                        <TextBlock Text="CATEGORIES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="6,0,0,8"/>
+                        <RadioButton Content="General" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsGeneral, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Appearance" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsAppearance, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Paths &amp; Storage" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsPaths, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Injection &amp; Sync" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsInjection, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Repair" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsRepair, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Network &amp; Updates" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsNetwork, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="Advanced" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsAdvanced, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
+                        <RadioButton Content="About &amp; Feedback" Style="{StaticResource NavTabRadio}" GroupName="SettingsNav" IsChecked="{Binding IsSettingsAbout, Mode=TwoWay}" Padding="10,7" FontSize="12" HorizontalContentAlignment="Left"/>
+                    </StackPanel>
+                </Border>
 
-                            <Border Background="{DynamicResource BgCard}"
-                                    BorderBrush="{DynamicResource HoverAccentBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="3"
-                                    Padding="8"
-                                    Margin="0,0,0,10"
-                                    Visibility="{Binding NeedsCloudProviderSetup, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Pick a Cloud Sync Folder or detected drive in Step 1 below so STLoader knows where to store your saves."
-                                           Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold"/>
+                <!-- Settings Right Content Area -->
+                <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="20,16" MaxWidth="820" HorizontalAlignment="Left">
+
+                        <!-- 1. GENERAL -->
+                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
+                                Visibility="{Binding IsSettingsGeneral, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="GENERAL PREFERENCES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,10"/>
+                                <CheckBox Content="Show NSFW / Adult-Only content in search &amp; category results (Off by default)"
+                                          IsChecked="{Binding ShowNsfwContent, Mode=TwoWay}"
+                                          Foreground="{DynamicResource TextPrimary}"
+                                          Margin="0,0,0,12"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <TextBlock Text="Search Pause Delay (ms):" Width="170" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox Text="{Binding SearchDebounceMs, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="90"
+                                             Background="{DynamicResource BgWindow}"
+                                             Foreground="{DynamicResource TextPrimary}"
+                                             BorderBrush="{DynamicResource BorderDefault}"
+                                             BorderThickness="1"
+                                             Padding="6,4"
+                                             FontFamily="Consolas"
+                                             FontSize="11"/>
+                                    <TextBlock Text="Waits before querying to eliminate keystroke lag (400–2500ms)." Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Check Prerequisites" Style="{StaticResource ToolButton}" Padding="12,5" Click="OpenPrerequisites_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 2. APPEARANCE (Theme + Animated Backgrounds + Live Previews) -->
+                        <StackPanel Visibility="{Binding IsSettingsAppearance, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="COLOR PALETTE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="Application Theme:" Width="150" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
+                                        <ComboBox ItemsSource="{Binding ThemeOptions}"
+                                                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                                                  Style="{StaticResource ThemedCombo}"
+                                                  Width="180"/>
+                                        <TextBlock Text="Supports System Default, Dark (#0D0D0D), and Light (#F4F7FB)." Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
                             </Border>
 
-                            <!-- Step 1 -->
-                            <TextBlock Text="Step 1 — Choose where backups are stored (OneDrive, Google Drive, Dropbox, or any folder)"
-                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                            <Grid Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="150"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ComboBox Grid.Column="0"
-                                          ItemsSource="{Binding CloudProviderOptions}"
-                                          SelectedItem="{Binding SelectedCloudProvider, Mode=TwoWay}"
-                                          Style="{StaticResource ThemedCombo}"
-                                          Margin="0,0,8,0"/>
-                                <TextBox Grid.Column="1"
-                                         Text="{Binding CloudSyncFolder, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="{DynamicResource BgWindow}"
-                                         Foreground="{DynamicResource TextPrimary}"
-                                         BorderBrush="{DynamicResource BorderDefault}"
-                                         BorderThickness="1"
-                                         Padding="6,4"
-                                         FontFamily="Consolas"
-                                         FontSize="11"/>
-                                <Button Grid.Column="2" Content="Pick Folder..." Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="BrowseCloudFolder_Click"/>
-                            </Grid>
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="ANIMATED BACKGROUND STYLE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Subtle, theme-aware background layers (12fps low-CPU, automatically paused if Windows reduces motion). Active: "
+                                               FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,10"/>
 
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="Detected:" Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <ItemsControl ItemsSource="{Binding DetectedCloudFolders}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal"/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <!-- Preview Tile: Waves -->
+                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
+                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Waves">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
+                                                        <Grid>
+                                                            <Canvas Width="178" Height="112">
+                                                                <Path Fill="{DynamicResource WaveBrush1}" Data="M 0,72 C 45,45 95,88 178,52 L 178,112 L 0,112 Z"/>
+                                                                <Path Fill="{DynamicResource WaveBrush2}" Data="M 0,88 C 55,66 120,96 178,72 L 178,112 L 0,112 Z"/>
+                                                            </Canvas>
+                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
+                                                                <TextBlock Text="Waves (Slow Drift)" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                                                            </Border>
+                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                                                    Visibility="{Binding DataContext.IsBgWaves, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+
+                                        <!-- Preview Tile: Aurora -->
+                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
+                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Aurora">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
+                                                        <Grid>
+                                                            <Canvas Width="178" Height="112">
+                                                                <Ellipse Width="120" Height="74" Canvas.Left="-18" Canvas.Top="36" Fill="{DynamicResource WaveBrush1}"/>
+                                                                <Ellipse Width="120" Height="74" Canvas.Left="76" Canvas.Top="-12" Fill="{DynamicResource WaveBrush2}"/>
+                                                            </Canvas>
+                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
+                                                                <TextBlock Text="Aurora Glow" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                                                            </Border>
+                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                                                    Visibility="{Binding DataContext.IsBgAurora, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+
+                                        <!-- Preview Tile: Mesh -->
+                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
+                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Mesh">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
+                                                        <Grid>
+                                                            <Canvas Width="178" Height="112">
+                                                                <Polygon Points="0,112 52,42 126,78 178,24 178,112" Fill="{DynamicResource WaveBrush1}"/>
+                                                                <Polygon Points="0,36 78,76 178,18 178,112 0,112" Fill="{DynamicResource WaveBrush3}" Opacity="0.6"/>
+                                                            </Canvas>
+                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
+                                                                <TextBlock Text="Geometric Mesh" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                                                            </Border>
+                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                                                    Visibility="{Binding DataContext.IsBgMesh, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+
+                                        <!-- Preview Tile: Static -->
+                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
+                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Static">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
+                                                        <Grid>
+                                                            <Border Background="{DynamicResource WaveBrush1}" Opacity="0.22"/>
+                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
+                                                                <TextBlock Text="Calm Static (No Motion)" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                                                            </Border>
+                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                                                    Visibility="{Binding DataContext.IsBgStatic, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 3. PATHS & STORAGE (Documents\STLoader Workspace) -->
+                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
+                                Visibility="{Binding IsSettingsPaths, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="WORKSPACE &amp; STEAM PATHS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                <TextBlock Text="{Binding WorkspaceRootDisplay, StringFormat='Main Documents Folder : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource NeonGreenBrush}"/>
+                                <TextBlock Text="{Binding SteamPathDisplay, StringFormat='Steam Installation    : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding ConfigPathDisplay, StringFormat='Config File           : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding DownloadDirDisplay, StringFormat='Lua Scripts Folder    : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding CloudSavesDirDisplay, StringFormat='Cloud Saves Folder    : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding AchievementsDirDisplay, StringFormat='Achievements Folder   : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding BackupDirDisplay, StringFormat='Backups Folder        : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ThemesDirDisplay, StringFormat='Themes Folder         : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding CrashLogDirDisplay, StringFormat='Crash Logs Folder     : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding LogPathDisplay, StringFormat='Active Log File       : {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,12"/>
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Content="Open STLoader Documents Folder" Style="{StaticResource PrimaryAccentButton}" Padding="12,5" FontSize="11.5" Margin="0,0,8,6" Click="OpenWorkspaceFolder_Click"/>
+                                    <Button Content="Change Steam Folder" Style="{StaticResource ToolButton}" Padding="10,5" Margin="0,0,8,6" Click="ChangeSteamPath_Click"/>
+                                    <Button Content="Open Crash Logs Folder" Style="{StaticResource ToolButton}" Padding="10,5" Margin="0,0,8,6" Click="OpenCrashLogsFolder_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 4. INJECTION & CLOUD SYNC -->
+                        <StackPanel Visibility="{Binding IsSettingsInjection, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="INJECTOR STATUS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding SteamToolsLoaderStatus}" FontSize="12" Foreground="{DynamicResource TextPrimary}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="CLOUD SAVE &amp; ACHIEVEMENT BACKUP (GUIDED 3-STEP)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+
+                                    <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource HoverAccentBrush}" BorderThickness="1" CornerRadius="3" Padding="8" Margin="0,0,0,10"
+                                            Visibility="{Binding NeedsCloudProviderSetup, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Pick a Cloud Sync Folder or detected drive in Step 1 below so STLoader knows where to store your saves."
+                                                   Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold"/>
+                                    </Border>
+
+                                    <TextBlock Text="Step 1 — Choose where backups are stored (Defaults to Documents\STLoader\cloud-saves)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0" ItemsSource="{Binding CloudProviderOptions}" SelectedItem="{Binding SelectedCloudProvider, Mode=TwoWay}" Style="{StaticResource ThemedCombo}" Margin="0,0,8,0"/>
+                                        <TextBox Grid.Column="1" Text="{Binding CloudSyncFolder, UpdateSourceTrigger=PropertyChanged}" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,4" FontFamily="Consolas" FontSize="11"/>
+                                        <Button Grid.Column="2" Content="Pick Folder..." Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="BrowseCloudFolder_Click"/>
+                                    </Grid>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <TextBlock Text="Detected Drives:" Foreground="{DynamicResource TextMuted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <ItemsControl ItemsSource="{Binding DetectedCloudFolders}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding}" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="10.5" Margin="0,0,5,0" Click="UseDetectedCloudFolder_Click"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <TextBlock Text="{Binding EffectiveCloudRootDisplay, StringFormat='Active Backup Folder: {0}'}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource NeonGreenBrush}" Margin="0,0,0,10"/>
+
+                                    <TextBlock Text="Step 2 — Choose what to back up automatically" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <CheckBox Content="Game Saves (userdata)" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
+                                        <CheckBox Content="Steam Achievements (stats)" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
+                                        <CheckBox Content="Lua Scripts (.lua)" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                    <CheckBox Content="Auto-backup saves and achievements whenever I Load or Unload a game" IsChecked="{Binding AutoBackupSavesToCloud, Mode=TwoWay}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10"/>
+
+                                    <TextBlock Text="Step 3 — Back up now or restore after reinstalling Steam" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Content="Backup All Loaded Games Now" Style="{StaticResource PrimaryAccentButton}" Padding="12,5" FontSize="11.5" Command="{Binding BackupAllLoadedCommand}" Margin="0,0,8,0"/>
+                                        <Button Content="Open Backup Folder" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11.5" Click="OpenCloudFolder_Click" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{Binding CloudStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="165"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Optional rclone Remote:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBox Grid.Column="1" Text="{Binding CloudRcloneRemote, UpdateSourceTrigger=PropertyChanged}" Width="260" HorizontalAlignment="Left" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,3" FontFamily="Consolas" FontSize="11"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- 5. REPAIR (Dry-Run + Safe-Fix + Severity Badges + DRM Unpack) -->
+                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
+                                Visibility="{Binding IsSettingsRepair, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="STEAM &amp; STEAMTOOLS DIAGNOSTICS &amp; REPAIR" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="Run Diagnostics" Style="{StaticResource ToolButton}" Padding="9,3" FontSize="11" Command="{Binding RunDiagnosticsCommand}"/>
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding DiagnosticChecks}" Margin="0,0,0,10">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Content="{Binding}" Style="{StaticResource ToolButton}" Padding="7,2" FontSize="10.5" Margin="0,0,5,0" Click="UseDetectedCloudFolder_Click"/>
+                                            <Grid Margin="0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="195"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding SeverityBadge}" FontFamily="Consolas" FontSize="11" FontWeight="Bold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Severity}" Value="Warning">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Severity}" Value="Critical">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource HoverAccentBrush}"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Healthy}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource NeonGreenBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Button Content="Dry Run Preview" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairDryRunCommand}"/>
+                                    <Button Content="Safe Fix Issues" Style="{StaticResource PrimaryAccentButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairArtifactsCommand}"/>
+                                    <Button Content="Clear Steam Cache" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearSteamCacheCommand}"/>
+                                    <Button Content="Restart Steam" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RestartSteamCommand}"/>
+                                    <Button Content="Flush Steam Config" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding FlushSteamConfigCommand}"/>
+                                    <Button Content="Repair SteamTools Loader" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairSteamToolsLoaderCommand}"/>
+                                    <Button Content="Add Defender Exclusion" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding AddDefenderExclusionCommand}"/>
+                                </WrapPanel>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Fix Error 54 (SteamStub DRM Unpack) AppID:" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Text="{Binding Error54AppIdInput, UpdateSourceTrigger=PropertyChanged}" Width="120" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,3" FontFamily="Consolas" FontSize="11" Margin="0,0,8,0"/>
+                                    <Button Content="Unpack Game DRM" Style="{StaticResource ToolButton}" Padding="10,4" FontSize="11" Command="{Binding FixError54Command}"/>
+                                </StackPanel>
+
+                                <TextBlock Text="{Binding RepairStatusMessage}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+
+                                <ItemsControl ItemsSource="{Binding RepairLogs}" Margin="0,6,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                        </Border>
 
-                            <TextBlock Text="{Binding EffectiveCloudRootDisplay, StringFormat='Active Backup Folder: {0}'}"
-                                       FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource NeonGreenBrush}" Margin="0,0,0,10"/>
+                        <!-- 6. NETWORK & UPDATES -->
+                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
+                                Visibility="{Binding IsSettingsNetwork, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="NETWORK, UPDATES &amp; NOTIFICATIONS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,10"/>
+                                <CheckBox Content="Auto-update check from GitHub repository on startup (Off by default)" IsChecked="{Binding AutoUpdateFromRepo, Mode=TwoWay}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                                <CheckBox Content="Show top-right update toast notifications when a new version is available" IsChecked="{Binding ShowUpdateToastNotifications, Mode=TwoWay}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10"/>
 
-                            <!-- Step 2 -->
-                            <TextBlock Text="Step 2 — Choose what to back up automatically"
-                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <CheckBox Content="Game Saves (userdata)" IsChecked="{Binding CloudIncludeSaves, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
-                                <CheckBox Content="Steam Achievements (stats)" IsChecked="{Binding CloudIncludeAchievements, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,14,0"/>
-                                <CheckBox Content="Lua Scripts (.lua)" IsChecked="{Binding CloudIncludeLuaScript, Mode=TwoWay}" Foreground="{DynamicResource TextSecondary}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="GitHub Repo:" Width="150" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox Text="{Binding UpdateRepo, UpdateSourceTrigger=PropertyChanged}" Width="240" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,4" FontFamily="Consolas" FontSize="11"/>
+                                    <Button Content="Check Now" Style="{StaticResource ToolButton}" Margin="8,0,0,0" Command="{Binding CheckUpdatesCommand}"/>
+                                    <Button Content="Open Release Page" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Margin="8,0,0,0" Click="OpenReleasePage_Click"
+                                            Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="HTTP Request Timeout (s):" Width="150" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox Text="{Binding RequestTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" Width="70" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,4" FontFamily="Consolas" FontSize="11"/>
+                                </StackPanel>
+
+                                <TextBlock Text="{Binding UpdateStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
                             </StackPanel>
-                            <CheckBox Content="Auto-backup saves and achievements whenever I Load or Unload a game"
-                                      IsChecked="{Binding AutoBackupSavesToCloud, Mode=TwoWay}"
-                                      Foreground="{DynamicResource TextPrimary}"
-                                      Margin="0,0,0,10"/>
+                        </Border>
 
-                            <!-- Step 3 -->
-                            <TextBlock Text="Step 3 — Back up now or restore after reinstalling Steam"
-                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="Backup All Loaded Games Now" Style="{StaticResource PrimaryAccentButton}" Padding="12,5" FontSize="11.5" Command="{Binding BackupAllLoadedCommand}" Margin="0,0,8,0"/>
-                                <Button Content="Open Backup Folder" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11.5" Click="OpenCloudFolder_Click" Margin="0,0,12,0"/>
-                                <TextBlock Text="{Binding CloudStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <!-- 7. ADVANCED -->
+                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
+                                Visibility="{Binding IsSettingsAdvanced, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="ADVANCED MAINTENANCE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                <TextBlock Text="Clear cached search results, downloaded posters, and metadata JSON files without affecting your Steam scripts or Documents cloud backups."
+                                           FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Clear Search &amp; Poster Cache" Style="{StaticResource ToolButton}" Padding="12,5" Margin="0,0,8,0" Command="{Binding ClearCacheCommand}"/>
+                                    <Button Content="Open Crash Logs Folder" Style="{StaticResource ToolButton}" Padding="12,5" Click="OpenCrashLogsFolder_Click"/>
+                                </StackPanel>
                             </StackPanel>
+                        </Border>
 
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="165"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Optional rclone Remote:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBox Grid.Column="1"
-                                         Text="{Binding CloudRcloneRemote, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="260"
-                                         HorizontalAlignment="Left"
-                                         Background="{DynamicResource BgWindow}"
-                                         Foreground="{DynamicResource TextPrimary}"
-                                         BorderBrush="{DynamicResource BorderDefault}"
-                                         BorderThickness="1"
-                                         Padding="6,3"
-                                         FontFamily="Consolas"
-                                         FontSize="11"/>
-                            </Grid>
+                        <!-- 8. ABOUT & FEEDBACK -->
+                        <StackPanel Visibility="{Binding IsSettingsAbout, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="FEEDBACK &amp; BUG REPORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                        <TextBlock Text="Have a feature request, bug report, or suggestion? Send feedback directly or open a GitHub issue." FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Send Feedback" Style="{StaticResource PrimaryAccentButton}" Padding="14,6" FontSize="12" VerticalAlignment="Center" Click="OpenFeedback_Click"/>
+                                </Grid>
+                            </Border>
 
-                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="3" Padding="9">
-                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}">
-                                    To restore on a fresh Windows / Steam install: sign into the same OneDrive/Google Drive account, open STLoader -&gt; Loaded (or Cloud Save Sync), pick your game, and click Restore.
-                                </TextBlock>
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="CREDITS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="STLoader — Open Source Portable SteamTools Utility (github.com/KHILVANSH/STLoader)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="Ecosystem &amp; Metadata Sources: Steam Store API, SteamDB, SteamTools (steamtools.net / steamtools.site), ManifestHub, SkyAPI, and SushiTools." FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock Text="Libraries &amp; Runtimes: .NET 8 WPF, Microsoft Edge WebView2, hls.js (MIT License), and xUnit." FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
                             </Border>
                         </StackPanel>
-                    </Border>
 
-                    <!-- Updates & Toast Notification Settings -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="UPDATES &amp; NOTIFICATIONS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                            <CheckBox Content="Auto-update check from GitHub repository on startup (Off by default)"
-                                      IsChecked="{Binding AutoUpdateFromRepo, Mode=TwoWay}"
-                                      Foreground="{DynamicResource TextPrimary}"
-                                      Margin="0,0,0,6"/>
-                            <CheckBox Content="Show top-right update toast notifications when a new version is available"
-                                      IsChecked="{Binding ShowUpdateToastNotifications, Mode=TwoWay}"
-                                      Foreground="{DynamicResource TextPrimary}"
-                                      Margin="0,0,0,8"/>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="GitHub Repo:" Width="160" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
-                                <TextBox Text="{Binding UpdateRepo, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="260"
-                                         Background="{DynamicResource BgWindow}"
-                                         Foreground="{DynamicResource TextPrimary}"
-                                         BorderBrush="{DynamicResource BorderDefault}"
-                                         BorderThickness="1"
-                                         Padding="6,4"
-                                         FontFamily="Consolas"
-                                         FontSize="11"/>
-                                <Button Content="Check Now" Style="{StaticResource ToolButton}" Margin="8,0,0,0" Command="{Binding CheckUpdatesCommand}"/>
-                                <Button Content="Open Release Page"
-                                        Style="{StaticResource PrimaryAccentButton}"
-                                        Padding="10,4"
-                                        FontSize="11"
-                                        Margin="8,0,0,0"
-                                        Click="OpenReleasePage_Click"
-                                        Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-
-                            <TextBlock Text="{Binding UpdateStatusMessage}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Steam, Paths & Prerequisites -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="ENVIRONMENT &amp; PREREQUISITES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                            <TextBlock Text="{Binding SteamPathDisplay, StringFormat='Steam Path: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                            <TextBlock Text="{Binding ConfigPathDisplay, StringFormat='Config File: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="{Binding DownloadDirDisplay, StringFormat='Download Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="{Binding CacheDirDisplay, StringFormat='Cache Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="{Binding BackupDirDisplay, StringFormat='Backup Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="{Binding CrashLogDirDisplay, StringFormat='Crash Logs Dir: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="{Binding LogPathDisplay, StringFormat='Log File: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,10"/>
-
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="Check Prerequisites" Style="{StaticResource ToolButton}" Margin="0,0,8,0" Click="OpenPrerequisites_Click"/>
-                                <Button Content="Open Crash Logs Folder" Style="{StaticResource ToolButton}" Click="OpenCrashLogsFolder_Click"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Steam & SteamTools Diagnostics & Repair -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="STEAM &amp; STEAMTOOLS REPAIR" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" Content="Run Diagnostics" Style="{StaticResource ToolButton}" Padding="9,3" FontSize="11" Command="{Binding RunDiagnosticsCommand}"/>
-                            </Grid>
-
-                            <ItemsControl ItemsSource="{Binding DiagnosticChecks}" Margin="0,0,0,8">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,2">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="68"/>
-                                                <ColumnDefinition Width="180"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" FontFamily="Consolas" FontSize="11" FontWeight="Bold">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Text" Value="[ISSUE]"/>
-                                                        <Setter Property="Foreground" Value="{DynamicResource HoverAccentBrush}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Healthy}" Value="True">
-                                                                <Setter Property="Text" Value="[OK]"/>
-                                                                <Setter Property="Foreground" Value="{DynamicResource NeonGreenBrush}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource TextPrimary}"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="Fix Lua &amp; Manifests" Style="{StaticResource PrimaryAccentButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairArtifactsCommand}"/>
-                                <Button Content="Clear Steam Cache" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearSteamCacheCommand}"/>
-                                <Button Content="Restart Steam" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RestartSteamCommand}"/>
-                                <Button Content="Flush Steam Config" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding FlushSteamConfigCommand}"/>
-                                <Button Content="Repair SteamTools Loader" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairSteamToolsLoaderCommand}"/>
-                                <Button Content="Add Defender Exclusion" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding AddDefenderExclusionCommand}"/>
-                            </WrapPanel>
-
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="Fix Error 54 (SteamStub DRM Unpack) AppID:" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBox Text="{Binding Error54AppIdInput, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="120"
-                                         Background="{DynamicResource BgWindow}"
-                                         Foreground="{DynamicResource TextPrimary}"
-                                         BorderBrush="{DynamicResource BorderDefault}"
-                                         BorderThickness="1"
-                                         Padding="6,3"
-                                         FontFamily="Consolas"
-                                         FontSize="11"
-                                         Margin="0,0,8,0"/>
-                                <Button Content="Unpack Game DRM" Style="{StaticResource ToolButton}" Padding="10,4" FontSize="11" Command="{Binding FixError54Command}"/>
-                            </StackPanel>
-
-                            <TextBlock Text="{Binding RepairStatusMessage}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
-
-                            <ItemsControl ItemsSource="{Binding RepairLogs}" Margin="0,6,0,0">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Feedback & Support -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="FEEDBACK &amp; BUG REPORTS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
-                                <TextBlock Text="Have a feature request, bug report, or suggestion? Send feedback directly or open a GitHub issue."
-                                           FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="Send Feedback" Style="{StaticResource PrimaryAccentButton}" Padding="14,6" FontSize="12" VerticalAlignment="Center" Click="OpenFeedback_Click"/>
-                        </Grid>
-                    </Border>
-
-                    <!-- Credits Area -->
-                    <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="CREDITS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                            <TextBlock Text="STLoader — Open Source Portable SteamTools Utility (github.com/KHILVANSH/STLoader)"
-                                       FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                            <TextBlock Text="Ecosystem &amp; Metadata Sources: Steam Store API, SteamDB, SteamTools (steamtools.net / steamtools.site), ManifestHub, SkyAPI, and SushiTools."
-                                       FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                            <TextBlock Text="Libraries &amp; Runtimes: .NET 8 WPF, Microsoft Edge WebView2, hls.js (MIT License), and xUnit."
-                                       FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
 
             <!-- Top-Right Update Available Toast Notification -->
             <Border HorizontalAlignment="Right"

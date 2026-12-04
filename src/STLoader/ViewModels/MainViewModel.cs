@@ -133,6 +133,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _canLoadMore;
     private bool _isLoadingMore;
 
+    private readonly List<NavigationSnapshot> _navBackStack = [];
+    private readonly List<NavigationSnapshot> _navForwardStack = [];
+    private bool _isRestoringNavigation;
+
+    private sealed record NavigationSnapshot(
+        ViewTabMode Tab,
+        CategoryDefinition? Category,
+        GameResult? ConfirmGameModel);
+
     public event Action<int, string>? NsfwPromptRequested;
 
     public MainViewModel()
@@ -160,7 +169,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _cloudSync = new CloudSaveService(_config, _backups, _logger);
         _updater = new UpdateService(_config, _http, _logger);
         _repair = new SteamRepairService(_config, _http, _backups, _logger, downloadDir);
-        _feedback = new FeedbackService(_config, _logger);
+        _feedback = new FeedbackService(_config, _logger, queueDirectory: cacheDir);
 
         AddToSteamCommand = new RelayCommand(_ => _ = ExecuteInstallAsync(), _ => CanInstall);
         UnloadFromSteamCommand = new RelayCommand(_ => _ = ExecuteUnloadAsync(), _ => CanUnload);
@@ -178,9 +187,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SelectCategoryCommand = new RelayCommand(p => { if (p is CategoryItemViewModel cat) _ = ExecuteCategorySearchAsync(cat); });
         LoadMoreCommand = new RelayCommand(_ => _ = ExecuteLoadMoreAsync(), _ => CanLoadMore && !IsLoadingMore && !IsSearching);
         ToggleMediaExpandedCommand = new RelayCommand(_ => IsMediaExpanded = !IsMediaExpanded, _ => ConfirmGame?.HasMediaItems == true);
+        SelectSettingsSectionCommand = new RelayCommand(p => { if (p is string sec) SelectedSettingsSection = sec; });
+        SelectBackgroundStyleCommand = new RelayCommand(p => { if (p is string bg) SelectedBackgroundStyle = bg; });
+        BackFromSettingsCommand = new RelayCommand(_ => ExitSettingsView());
+        ClearCacheCommand = new RelayCommand(_ => ExecuteClearLocalCache());
         DismissUpdateToastCommand = new RelayCommand(_ => IsUpdateToastVisible = false);
         DisableUpdateToastCommand = new RelayCommand(_ => { ShowUpdateToastNotifications = false; IsUpdateToastVisible = false; });
         RunDiagnosticsCommand = new RelayCommand(_ => RunSteamDiagnostics(), _ => !IsRepairBusy);
+        RepairDryRunCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsArtifactsAsync(CancellationToken.None, dryRun: true)), _ => !IsRepairBusy);
         RepairArtifactsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsArtifactsAsync()), _ => !IsRepairBusy);
         ClearSteamCacheCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.ClearSteamAppAndWebCache())), _ => !IsRepairBusy);
         RestartSteamCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.RestartSteam())), _ => !IsRepairBusy);
@@ -212,6 +226,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<SortMode> SortModes { get; } = [SortMode.Relevance, SortMode.Top, SortMode.Newest, SortMode.Random];
     public IReadOnlyList<ThemePreference> ThemeOptions { get; } = [ThemePreference.SystemDefault, ThemePreference.Dark, ThemePreference.Light];
+    public IReadOnlyList<string> BackgroundStyles { get; } = ["Waves", "Aurora", "Mesh", "Static"];
+    public IReadOnlyList<string> SettingsSections { get; } = ["General", "Appearance", "Paths", "Injection", "Repair", "Network", "Advanced", "About"];
     public IReadOnlyList<string> CloudProviderOptions { get; } = ["Auto", "OneDrive", "GoogleDrive", "Dropbox", "iCloudDrive", "CustomFolder", "Rclone"];
 
     public RelayCommand AddToSteamCommand { get; }
@@ -230,6 +246,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand SelectCategoryCommand { get; }
     public RelayCommand LoadMoreCommand { get; }
     public RelayCommand ToggleMediaExpandedCommand { get; }
+    public RelayCommand SelectSettingsSectionCommand { get; }
+    public RelayCommand SelectBackgroundStyleCommand { get; }
+    public RelayCommand BackFromSettingsCommand { get; }
+    public RelayCommand ClearCacheCommand { get; }
 
     public bool CanLoadMore
     {
@@ -253,6 +273,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand DismissUpdateToastCommand { get; }
     public RelayCommand DisableUpdateToastCommand { get; }
     public RelayCommand RunDiagnosticsCommand { get; }
+    public RelayCommand RepairDryRunCommand { get; }
     public RelayCommand RepairArtifactsCommand { get; }
     public RelayCommand ClearSteamCacheCommand { get; }
     public RelayCommand RestartSteamCommand { get; }
@@ -269,6 +290,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isRepairBusy, value))
             {
                 RunDiagnosticsCommand.RaiseCanExecuteChanged();
+                RepairDryRunCommand.RaiseCanExecuteChanged();
                 RepairArtifactsCommand.RaiseCanExecuteChanged();
                 ClearSteamCacheCommand.RaiseCanExecuteChanged();
                 RestartSteamCommand.RaiseCanExecuteChanged();
@@ -316,10 +338,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string ConfigPathDisplay => _config.ConfigFilePath;
     public string LogPathDisplay => _logger.CurrentLogFilePath;
+    public string WorkspaceRootDisplay => _configService.WritableDataDirectory;
     public string DownloadDirDisplay => _configService.ResolvePath(_config.DownloadDir);
     public string CacheDirDisplay => _configService.ResolvePath(_config.CacheDir);
     public string BackupDirDisplay => _configService.ResolvePath(_config.BackupDir);
     public string CrashLogDirDisplay => CrashLogService.GetCrashLogDirectory(_configService);
+    public string AchievementsDirDisplay => _configService.ResolvePath("achievements");
+    public string CloudSavesDirDisplay => _configService.ResolvePath("cloud-saves");
+    public string ThemesDirDisplay => _configService.ResolvePath("themes");
     public string CurrentVersionDisplay => UpdateService.GetCurrentVersionString();
 
     public ThemePreference SelectedTheme
@@ -335,6 +361,109 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged();
             }
         }
+    }
+
+    public string SelectedBackgroundStyle
+    {
+        get => BackgroundStyles.Contains(_config.BackgroundStyle, StringComparer.OrdinalIgnoreCase)
+            ? _config.BackgroundStyle
+            : "Waves";
+        set
+        {
+            var normalized = BackgroundStyles.FirstOrDefault(s => s.Equals(value, StringComparison.OrdinalIgnoreCase)) ?? "Waves";
+            if (!string.Equals(_config.BackgroundStyle, normalized, StringComparison.Ordinal))
+            {
+                _config.BackgroundStyle = normalized;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsBgWaves));
+                OnPropertyChanged(nameof(IsBgAurora));
+                OnPropertyChanged(nameof(IsBgMesh));
+                OnPropertyChanged(nameof(IsBgStatic));
+            }
+        }
+    }
+
+    public bool IsBgWaves => SelectedBackgroundStyle == "Waves";
+    public bool IsBgAurora => SelectedBackgroundStyle == "Aurora";
+    public bool IsBgMesh => SelectedBackgroundStyle == "Mesh";
+    public bool IsBgStatic => SelectedBackgroundStyle == "Static";
+
+    public string SelectedSettingsSection
+    {
+        get => SettingsSections.Contains(_config.LastSettingsSection, StringComparer.OrdinalIgnoreCase)
+            ? _config.LastSettingsSection
+            : "General";
+        set
+        {
+            var normalized = SettingsSections.FirstOrDefault(s => s.Equals(value, StringComparison.OrdinalIgnoreCase)) ?? "General";
+            if (!string.Equals(_config.LastSettingsSection, normalized, StringComparison.Ordinal))
+            {
+                _config.LastSettingsSection = normalized;
+                _configService.Save(_config);
+                NotifySettingsSectionsChanged();
+            }
+        }
+    }
+
+    public bool IsSettingsGeneral => SelectedSettingsSection == "General";
+    public bool IsSettingsAppearance => SelectedSettingsSection == "Appearance";
+    public bool IsSettingsPaths => SelectedSettingsSection == "Paths";
+    public bool IsSettingsInjection => SelectedSettingsSection == "Injection";
+    public bool IsSettingsRepair => SelectedSettingsSection == "Repair";
+    public bool IsSettingsNetwork => SelectedSettingsSection == "Network";
+    public bool IsSettingsAdvanced => SelectedSettingsSection == "Advanced";
+    public bool IsSettingsAbout => SelectedSettingsSection == "About";
+
+    public int SearchDebounceMs
+    {
+        get => _config.SearchDebounceMs;
+        set
+        {
+            var clamped = Math.Clamp(value, 400, 2500);
+            if (_config.SearchDebounceMs != clamped)
+            {
+                _config.SearchDebounceMs = clamped;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public int RequestTimeoutSeconds
+    {
+        get => _config.RequestTimeoutSeconds;
+        set
+        {
+            var clamped = Math.Clamp(value, 3, 60);
+            if (_config.RequestTimeoutSeconds != clamped)
+            {
+                _config.RequestTimeoutSeconds = clamped;
+                _configService.Save(_config);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private void NotifySettingsSectionsChanged()
+    {
+        OnPropertyChanged(nameof(SelectedSettingsSection));
+        OnPropertyChanged(nameof(IsSettingsGeneral));
+        OnPropertyChanged(nameof(IsSettingsAppearance));
+        OnPropertyChanged(nameof(IsSettingsPaths));
+        OnPropertyChanged(nameof(IsSettingsInjection));
+        OnPropertyChanged(nameof(IsSettingsRepair));
+        OnPropertyChanged(nameof(IsSettingsNetwork));
+        OnPropertyChanged(nameof(IsSettingsAdvanced));
+        OnPropertyChanged(nameof(IsSettingsAbout));
+    }
+
+    public void ExitSettingsView()
+    {
+        if (!NavigateBack())
+            ActiveTab = ViewTabMode.Search;
+        else if (ActiveTab == ViewTabMode.Settings)
+            ActiveTab = ViewTabMode.Search;
     }
 
     public bool ShowNsfwContent
@@ -492,19 +621,120 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _activeTab;
         set
         {
+            if (_activeTab == value)
+                return;
+
+            var prev = CaptureNavigationSnapshot();
             if (SetProperty(ref _activeTab, value))
             {
+                if (!_isRestoringNavigation)
+                    PushBackNavigation(prev);
+
+                if (value != ViewTabMode.Categories)
+                    OffloadCategoryPreviews();
+
                 OnPropertyChanged(nameof(IsSearchTab));
                 OnPropertyChanged(nameof(IsCategoriesTab));
                 OnPropertyChanged(nameof(IsHistoryTab));
                 OnPropertyChanged(nameof(IsLoadedTab));
                 OnPropertyChanged(nameof(IsSettingsTab));
+                OnPropertyChanged(nameof(ShowGlobalChrome));
+                OnPropertyChanged(nameof(ShowCloudSyncBar));
                 OnPropertyChanged(nameof(ShowResultsGrid));
                 LoadActiveTabView();
             }
         }
     }
 
+    public bool CanNavigateBack => _navBackStack.Count > 0;
+    public bool CanNavigateForward => _navForwardStack.Count > 0;
+
+    private NavigationSnapshot CaptureNavigationSnapshot() =>
+        new(_activeTab, _activeCategory, ConfirmGame?.Model);
+
+    private void PushBackNavigation(NavigationSnapshot snapshot)
+    {
+        if (_navBackStack.Count > 0 && Equals(_navBackStack[^1], snapshot))
+            return;
+
+        _navBackStack.Add(snapshot);
+        if (_navBackStack.Count > 40)
+            _navBackStack.RemoveAt(0);
+        _navForwardStack.Clear();
+    }
+
+    public bool NavigateBack()
+    {
+        if (_navBackStack.Count == 0 || IsInstalling)
+            return false;
+
+        var target = _navBackStack[^1];
+        _navBackStack.RemoveAt(_navBackStack.Count - 1);
+        _navForwardStack.Add(CaptureNavigationSnapshot());
+        RestoreNavigationSnapshot(target);
+        return true;
+    }
+
+    public bool NavigateForward()
+    {
+        if (_navForwardStack.Count == 0 || IsInstalling)
+            return false;
+
+        var target = _navForwardStack[^1];
+        _navForwardStack.RemoveAt(_navForwardStack.Count - 1);
+        _navBackStack.Add(CaptureNavigationSnapshot());
+        RestoreNavigationSnapshot(target);
+        return true;
+    }
+
+    private void RestoreNavigationSnapshot(NavigationSnapshot snap)
+    {
+        _isRestoringNavigation = true;
+        try
+        {
+            if (_activeTab != snap.Tab)
+            {
+                _activeTab = snap.Tab;
+                if (snap.Tab != ViewTabMode.Categories)
+                    OffloadCategoryPreviews();
+
+                OnPropertyChanged(nameof(ActiveTab));
+                OnPropertyChanged(nameof(IsSearchTab));
+                OnPropertyChanged(nameof(IsCategoriesTab));
+                OnPropertyChanged(nameof(IsHistoryTab));
+                OnPropertyChanged(nameof(IsLoadedTab));
+                OnPropertyChanged(nameof(IsSettingsTab));
+                OnPropertyChanged(nameof(ShowGlobalChrome));
+                OnPropertyChanged(nameof(ShowCloudSyncBar));
+                OnPropertyChanged(nameof(ShowResultsGrid));
+                LoadActiveTabView();
+            }
+
+            if (snap.ConfirmGameModel is not null)
+            {
+                var existing = Results.FirstOrDefault(r => r.AppId == snap.ConfirmGameModel.AppId)
+                    ?? new GameItemViewModel(snap.ConfirmGameModel, OnPerAppCloudRuleChanged);
+                OpenConfirmFor(existing);
+            }
+            else if (ConfirmGame is not null)
+            {
+                CloseConfirmPanel();
+            }
+        }
+        finally
+        {
+            _isRestoringNavigation = false;
+        }
+    }
+
+    private void OffloadCategoryPreviews()
+    {
+        foreach (var cat in Categories)
+            cat.PreviewImage = null;
+    }
+
+    public bool ShowGlobalChrome => ActiveTab != ViewTabMode.Settings;
+    public bool ShowCloudSyncBar => IsCloudPanelOpen && ShowGlobalChrome;
     public bool ShowResultsGrid => ActiveTab is ViewTabMode.Search or ViewTabMode.History or ViewTabMode.Loaded;
 
     public bool IsSearchTab
@@ -740,8 +970,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _isCloudPanelOpen;
         set
         {
-            if (SetProperty(ref _isCloudPanelOpen, value) && value)
-                RefreshDetectedCloudProviders();
+            if (SetProperty(ref _isCloudPanelOpen, value))
+            {
+                OnPropertyChanged(nameof(ShowCloudSyncBar));
+                if (value)
+                    RefreshDetectedCloudProviders();
+            }
         }
     }
 
@@ -923,6 +1157,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (item is null || IsInstalling) return;
 
+        if (!_isRestoringNavigation && ConfirmGame?.AppId != item.AppId)
+            PushBackNavigation(CaptureNavigationSnapshot());
+
         IsTrailerPlaying = false;
         IsMediaExpanded = false;
         TrailerError = null;
@@ -946,6 +1183,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void CloseConfirmPanel()
     {
         if (IsInstalling) return;
+        if (!_isRestoringNavigation && ConfirmGame is not null)
+            PushBackNavigation(CaptureNavigationSnapshot());
+
         IsTrailerPlaying = false;
         IsMediaExpanded = false;
         TrailerError = null;
@@ -1100,10 +1340,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 PosterUrl = cat.Model.PreviewImageUrl,
                 HeaderImageUrl = cat.Model.PreviewImageUrl
             };
-            var bmp = await _posters.GetPosterAsync(dummy);
-            if (bmp is not null)
+            var bmp = await _posters.GetPosterAsync(dummy, decodePixelWidth: 280);
+            if (bmp is not null && ActiveTab == ViewTabMode.Categories)
             {
-                await Application.Current.Dispatcher.InvokeAsync(() => cat.PreviewImage = bmp);
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    if (ActiveTab == ViewTabMode.Categories)
+                        cat.PreviewImage = bmp;
+                });
             }
         });
 
@@ -1442,6 +1686,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var enrichCts = new CancellationTokenSource();
         _enrichCts = enrichCts;
 
+        foreach (var existing in Results)
+            existing.Poster = null;
         Results.Clear();
         foreach (var m in models)
         {
@@ -1460,7 +1706,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowEmptyMessage));
         SelectedIndex = Results.Count > 0 ? 0 : -1;
 
-        _ = EnrichVisibleItemsAsync([.. Results.Take(24)], enrichCts.Token);
+        _ = EnrichVisibleItemsAsync([.. Results.Take(16)], enrichCts.Token);
     }
 
     /// <summary>
@@ -1892,6 +2138,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             IsCheckingUpdates = false;
         }
+    }
+
+    private void ExecuteClearLocalCache()
+    {
+        var count = _cache.ClearVolatileCaches();
+        StatusMessage = $"Cleared {count} cached search/poster/metadata file(s).";
     }
 
     public void Dispose()

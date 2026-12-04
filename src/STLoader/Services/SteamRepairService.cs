@@ -8,7 +8,28 @@ using STLoader.Models;
 
 namespace STLoader.Services;
 
-public sealed record DiagnosticCheck(string Name, bool Healthy, string Detail);
+public enum DiagnosticSeverity
+{
+    Info = 0,
+    Warning = 1,
+    Critical = 2
+}
+
+public sealed record DiagnosticCheck(
+    string Name,
+    bool Healthy,
+    string Detail,
+    DiagnosticSeverity Severity = DiagnosticSeverity.Warning)
+{
+    public string SeverityBadge => Healthy
+        ? "[OK]"
+        : Severity switch
+        {
+            DiagnosticSeverity.Critical => "[CRIT]",
+            DiagnosticSeverity.Info => "[INFO]",
+            _ => "[WARN]"
+        };
+}
 
 public sealed record RepairActionResult(
     bool Succeeded,
@@ -77,17 +98,20 @@ public sealed partial class SteamRepairService
 
         var steamExe = Path.Combine(steamRoot, "steam.exe");
         checks.Add(new DiagnosticCheck("Steam Installation", File.Exists(steamExe),
-            File.Exists(steamExe) ? $"Found {steamExe}" : $"steam.exe missing in {steamRoot}"));
+            File.Exists(steamExe) ? $"Found {steamExe}" : $"steam.exe missing in {steamRoot}",
+            DiagnosticSeverity.Critical));
 
         var hidDll = Path.Combine(steamRoot, "hid.dll");
         checks.Add(new DiagnosticCheck("SteamTools Loader (hid.dll)", File.Exists(hidDll),
-            File.Exists(hidDll) ? $"Present ({new FileInfo(hidDll).Length:N0} bytes)" : "hid.dll missing from Steam root"));
+            File.Exists(hidDll) ? $"Present ({new FileInfo(hidDll).Length:N0} bytes)" : "hid.dll missing from Steam root",
+            DiagnosticSeverity.Warning));
 
         var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
         var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
         checks.Add(new DiagnosticCheck("SteamTools Folders",
             Directory.Exists(stPluginDir) && Directory.Exists(depotCacheDir),
-            $"stplug-in: {Directory.Exists(stPluginDir)} | depotcache: {Directory.Exists(depotCacheDir)}"));
+            $"stplug-in: {Directory.Exists(stPluginDir)} | depotcache: {Directory.Exists(depotCacheDir)}",
+            DiagnosticSeverity.Warning));
 
         // Misplaced .lua files in depotcache
         var misplacedLua = Directory.Exists(depotCacheDir)
@@ -96,7 +120,8 @@ public sealed partial class SteamRepairService
         checks.Add(new DiagnosticCheck("Misplaced Lua Files", misplacedLua.Count == 0,
             misplacedLua.Count == 0
                 ? "No .lua files misplaced in depotcache"
-                : $"{misplacedLua.Count} .lua file(s) sitting in depotcache ({string.Join(", ", misplacedLua.Take(4))})"));
+                : $"{misplacedLua.Count} .lua file(s) sitting in depotcache ({string.Join(", ", misplacedLua.Take(4))})",
+            DiagnosticSeverity.Warning));
 
         // Validate loaded .lua scripts & missing manifest refs
         var corruptLuas = new List<string>();
@@ -196,16 +221,154 @@ public sealed partial class SteamRepairService
         checks.Add(new DiagnosticCheck("steam.cfg Configuration", !cfgHasIssue,
             cfgHasIssue
                 ? "steam.cfg contains BootStrapperInhibitAll (may block updates/bootstrap)"
-                : File.Exists(steamCfg) ? "steam.cfg present without inhibit flags" : "No conflicting steam.cfg"));
+                : File.Exists(steamCfg) ? "steam.cfg present without inhibit flags" : "No conflicting steam.cfg",
+            DiagnosticSeverity.Warning));
+
+        // Absent depot content / missing installdir folders referenced by appmanifest_*.acf
+        var missingInstallDirs = FindMissingAppManifestDirs(steamRoot);
+        checks.Add(new DiagnosticCheck("Absent Depot Content", missingInstallDirs.Count == 0,
+            missingInstallDirs.Count == 0
+                ? "All appmanifest_*.acf entries point to existing game folders"
+                : $"{missingInstallDirs.Count} appmanifest install folder(s) missing ({string.Join(", ", missingInstallDirs.Take(3))})",
+            DiagnosticSeverity.Warning));
+
+        // Corrupt VDF config syntax checks
+        var corruptVdfs = FindCorruptVdfFiles(steamRoot);
+        checks.Add(new DiagnosticCheck("Corrupt Steam Configs (VDF)", corruptVdfs.Count == 0,
+            corruptVdfs.Count == 0
+                ? "config.vdf / libraryfolders.vdf syntax intact"
+                : $"{corruptVdfs.Count} malformed VDF file(s): {string.Join(", ", corruptVdfs)}",
+            DiagnosticSeverity.Critical));
+
+        // Orphaned manifests in depotcache not referenced by any stplug-in .lua script
+        var orphanedManifests = FindOrphanedManifests(stPluginDir, depotCacheDir);
+        checks.Add(new DiagnosticCheck("Orphaned Library Manifests", orphanedManifests.Count == 0,
+            orphanedManifests.Count == 0
+                ? "No unreferenced manifests in depotcache"
+                : $"{orphanedManifests.Count} orphaned manifest(s) in depotcache ({string.Join(", ", orphanedManifests.Take(3))})",
+            DiagnosticSeverity.Info));
 
         var steamRunning = Process.GetProcessesByName("steam").Length > 0;
         checks.Add(new DiagnosticCheck("Steam Process State", true,
-            steamRunning ? "steam.exe is currently running (restart needed after repairs)" : "steam.exe is closed"));
+            steamRunning ? "steam.exe is currently running (restart needed after repairs)" : "steam.exe is closed",
+            DiagnosticSeverity.Info));
 
         return checks;
     }
 
-    public async Task<RepairActionResult> RepairSteamToolsArtifactsAsync(CancellationToken ct = default)
+    private static List<string> FindMissingAppManifestDirs(string steamRoot)
+    {
+        var missing = new List<string>();
+        foreach (var libRoot in GetSteamLibraryFolders(steamRoot))
+        {
+            var steamApps = Path.Combine(libRoot, "steamapps");
+            if (!Directory.Exists(steamApps)) continue;
+
+            foreach (var acf in Directory.GetFiles(steamApps, "appmanifest_*.acf"))
+            {
+                try
+                {
+                    var text = File.ReadAllText(acf);
+                    var m = AcfInstallDirRegex().Match(text);
+                    if (!m.Success) continue;
+
+                    var installDir = m.Groups[1].Value.Trim();
+                    if (string.IsNullOrWhiteSpace(installDir)) continue;
+
+                    var fullContent = Path.Combine(steamApps, "common", installDir);
+                    if (!Directory.Exists(fullContent))
+                        missing.Add(installDir);
+                }
+                catch
+                {
+                    // Skip unreadable acf.
+                }
+            }
+        }
+        return missing;
+    }
+
+    private static List<string> FindCorruptVdfFiles(string steamRoot)
+    {
+        var bad = new List<string>();
+        string[] candidates =
+        [
+            Path.Combine(steamRoot, "config", "config.vdf"),
+            Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf")
+        ];
+
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path)) continue;
+            try
+            {
+                var content = File.ReadAllText(path);
+                if (!HasBalancedBraces(content))
+                    bad.Add(Path.GetFileName(path));
+            }
+            catch
+            {
+                bad.Add(Path.GetFileName(path));
+            }
+        }
+        return bad;
+    }
+
+    private static bool HasBalancedBraces(string text)
+    {
+        var depth = 0;
+        var inQuotes = false;
+        var escaped = false;
+        foreach (var ch in text)
+        {
+            if (escaped) { escaped = false; continue; }
+            if (ch == '\\' && inQuotes) { escaped = true; continue; }
+            if (ch == '"') { inQuotes = !inQuotes; continue; }
+            if (inQuotes) continue;
+            if (ch == '{') depth++;
+            else if (ch == '}')
+            {
+                depth--;
+                if (depth < 0) return false;
+            }
+        }
+        return depth == 0 && !inQuotes;
+    }
+
+    private static List<string> FindOrphanedManifests(string stPluginDir, string depotCacheDir)
+    {
+        if (!Directory.Exists(depotCacheDir))
+            return [];
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(stPluginDir))
+        {
+            foreach (var lua in Directory.GetFiles(stPluginDir, "*.lua"))
+            {
+                try
+                {
+                    var text = File.ReadAllText(lua);
+                    foreach (Match m in SetManifestIdRegex().Matches(text))
+                        referenced.Add($"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest");
+                }
+                catch
+                {
+                    // Skip unreadable lua.
+                }
+            }
+        }
+
+        return Directory.GetFiles(depotCacheDir, "*.manifest")
+            .Select(Path.GetFileName)
+            .Where(name => !string.IsNullOrWhiteSpace(name) && !referenced.Contains(name!))
+            .Cast<string>()
+            .ToList();
+    }
+
+    public Task<RepairActionResult> RepairSteamToolsArtifactsAsync(CancellationToken ct = default) =>
+        RepairSteamToolsArtifactsAsync(ct, dryRun: false);
+
+    public async Task<RepairActionResult> RepairSteamToolsArtifactsAsync(CancellationToken ct, bool dryRun)
     {
         var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
         if (string.IsNullOrWhiteSpace(steamRoot) || !Directory.Exists(steamRoot))
@@ -214,141 +377,245 @@ public sealed partial class SteamRepairService
         var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
         var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
         var configDepotDir = Path.Combine(steamRoot, "config", "depotcache");
-        Directory.CreateDirectory(stPluginDir);
-        Directory.CreateDirectory(depotCacheDir);
 
-        var sessionDir = _backups.CreateSessionDirectoryPath();
-        var details = new List<string>();
-        var fixedCount = 0;
-
-        // 1. Move misplaced .lua files from depotcache -> stplug-in
-        foreach (var misplaced in Directory.GetFiles(depotCacheDir, "*.lua"))
+        if (!dryRun)
         {
-            ct.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(misplaced);
-            var target = Path.Combine(stPluginDir, name);
-            _backups.BackupIfExists(misplaced, sessionDir, "depotcache-misplaced");
-            if (File.Exists(target))
-                _backups.BackupIfExists(target, sessionDir, "stplug-in");
-
-            var bytes = await File.ReadAllBytesAsync(misplaced, ct).ConfigureAwait(false);
-            if (ArtifactValidator.Validate(name, bytes).IsValid)
-            {
-                if (int.TryParse(Path.GetFileNameWithoutExtension(name), out var appId))
-                    bytes = SteamInstallerService.EnsureAppIdRegisteredInLua(bytes, appId);
-
-                await File.WriteAllBytesAsync(target, bytes, ct).ConfigureAwait(false);
-                File.Delete(misplaced);
-                details.Add($"Moved misplaced {name} from depotcache -> config\\stplug-in");
-                fixedCount++;
-            }
-            else
-            {
-                File.Delete(misplaced);
-                details.Add($"Quarantined invalid {name} from depotcache -> backups");
-                fixedCount++;
-            }
+            Directory.CreateDirectory(stPluginDir);
+            Directory.CreateDirectory(depotCacheDir);
         }
 
-        // 2. Quarantine corrupt manifests in depotcache
-        foreach (var mfPath in Directory.GetFiles(depotCacheDir, "*.manifest"))
+        var sessionDir = dryRun ? string.Empty : _backups.CreateSessionDirectoryPath();
+        var details = new List<string>();
+        var plannedOrFixed = 0;
+
+        // 1. Misplaced .lua files in depotcache -> stplug-in
+        if (Directory.Exists(depotCacheDir))
         {
-            ct.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(mfPath);
-            var len = new FileInfo(mfPath).Length;
-            var head = new byte[Math.Min(64, (int)Math.Max(0, len))];
-            if (len > 0)
+            foreach (var misplaced in Directory.GetFiles(depotCacheDir, "*.lua"))
             {
-                using var fs = File.OpenRead(mfPath);
-                _ = fs.Read(head, 0, head.Length);
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(misplaced);
+                var target = Path.Combine(stPluginDir, name);
+                var bytes = await File.ReadAllBytesAsync(misplaced, ct).ConfigureAwait(false);
+                var isValid = ArtifactValidator.Validate(name, bytes).IsValid;
+
+                if (dryRun)
+                {
+                    details.Add(isValid
+                        ? $"[DRY-RUN] Would move misplaced {name} from depotcache -> config\\stplug-in"
+                        : $"[DRY-RUN] Would quarantine invalid {name} from depotcache -> backups");
+                    plannedOrFixed++;
+                    continue;
+                }
+
+                _backups.BackupIfExists(misplaced, sessionDir, "depotcache-misplaced");
+                if (File.Exists(target))
+                    _backups.BackupIfExists(target, sessionDir, "stplug-in");
+
+                if (isValid)
+                {
+                    if (int.TryParse(Path.GetFileNameWithoutExtension(name), out var appId))
+                        bytes = SteamInstallerService.EnsureAppIdRegisteredInLua(bytes, appId);
+
+                    await File.WriteAllBytesAsync(target, bytes, ct).ConfigureAwait(false);
+                    File.Delete(misplaced);
+                    details.Add($"Moved misplaced {name} from depotcache -> config\\stplug-in");
+                    plannedOrFixed++;
+                }
+                else
+                {
+                    File.Delete(misplaced);
+                    details.Add($"Quarantined invalid {name} from depotcache -> backups");
+                    plannedOrFixed++;
+                }
             }
 
-            if (!ArtifactValidator.Validate(name, head).IsValid)
+            // 2. Corrupt manifests in depotcache
+            foreach (var mfPath in Directory.GetFiles(depotCacheDir, "*.manifest"))
             {
-                _backups.BackupIfExists(mfPath, sessionDir, "corrupt-depotcache");
-                File.Delete(mfPath);
-                details.Add($"Removed corrupt manifest {name} (backed up first)");
-                fixedCount++;
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(mfPath);
+                var len = new FileInfo(mfPath).Length;
+                var head = new byte[Math.Min(64, (int)Math.Max(0, len))];
+                if (len > 0)
+                {
+                    using var fs = File.OpenRead(mfPath);
+                    _ = fs.Read(head, 0, head.Length);
+                }
+
+                if (!ArtifactValidator.Validate(name, head).IsValid)
+                {
+                    if (dryRun)
+                    {
+                        details.Add($"[DRY-RUN] Would back up and remove corrupt manifest {name}");
+                        plannedOrFixed++;
+                    }
+                    else
+                    {
+                        _backups.BackupIfExists(mfPath, sessionDir, "corrupt-depotcache");
+                        File.Delete(mfPath);
+                        details.Add($"Removed corrupt manifest {name} (backed up first)");
+                        plannedOrFixed++;
+                    }
+                }
             }
         }
 
         // 3. Validate stplug-in .lua scripts, ensure addappid(), and fetch missing referenced manifests
-        foreach (var luaPath in Directory.GetFiles(stPluginDir, "*.lua"))
+        if (Directory.Exists(stPluginDir))
         {
-            ct.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(luaPath);
-            var bytes = await File.ReadAllBytesAsync(luaPath, ct).ConfigureAwait(false);
-
-            if (!ArtifactValidator.Validate(name, bytes).IsValid)
+            foreach (var luaPath in Directory.GetFiles(stPluginDir, "*.lua"))
             {
-                _backups.BackupIfExists(luaPath, sessionDir, "corrupt-stplug-in");
-                File.Delete(luaPath);
-                details.Add($"Removed corrupt Lua script {name} (backed up first)");
-                fixedCount++;
-                continue;
-            }
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(luaPath);
+                var bytes = await File.ReadAllBytesAsync(luaPath, ct).ConfigureAwait(false);
 
-            if (int.TryParse(Path.GetFileNameWithoutExtension(name), out var appId))
-            {
-                var updated = SteamInstallerService.EnsureAppIdRegisteredInLua(bytes, appId);
-                if (!updated.SequenceEqual(bytes))
+                if (!ArtifactValidator.Validate(name, bytes).IsValid)
                 {
-                    _backups.BackupIfExists(luaPath, sessionDir, "stplug-in");
-                    await File.WriteAllBytesAsync(luaPath, updated, ct).ConfigureAwait(false);
-                    details.Add($"Added missing addappid({appId}) to {name}");
-                    fixedCount++;
-                    bytes = updated;
+                    if (dryRun)
+                    {
+                        details.Add($"[DRY-RUN] Would back up and remove corrupt Lua script {name}");
+                        plannedOrFixed++;
+                    }
+                    else
+                    {
+                        _backups.BackupIfExists(luaPath, sessionDir, "corrupt-stplug-in");
+                        File.Delete(luaPath);
+                        details.Add($"Removed corrupt Lua script {name} (backed up first)");
+                        plannedOrFixed++;
+                    }
+                    continue;
                 }
 
-                var text = Encoding.UTF8.GetString(bytes);
-                foreach (Match m in SetManifestIdRegex().Matches(text))
+                if (int.TryParse(Path.GetFileNameWithoutExtension(name), out var appId))
                 {
-                    var depotStr = m.Groups[1].Value;
-                    var mfName = $"{depotStr}_{m.Groups[2].Value}.manifest";
-                    var mfTarget = Path.Combine(depotCacheDir, mfName);
-                    var configMfTarget = Path.Combine(configDepotDir, mfName);
-
-                    if (File.Exists(mfTarget))
+                    var updated = SteamInstallerService.EnsureAppIdRegisteredInLua(bytes, appId);
+                    if (!updated.SequenceEqual(bytes))
                     {
-                        if (Directory.Exists(configDepotDir) && !File.Exists(configMfTarget))
+                        if (dryRun)
                         {
-                            File.Copy(mfTarget, configMfTarget, overwrite: false);
-                            details.Add($"Synced manifest {mfName} to config\\depotcache");
-                            fixedCount++;
+                            details.Add($"[DRY-RUN] Would add missing addappid({appId}) to {name}");
+                            plannedOrFixed++;
                         }
-                        continue;
+                        else
+                        {
+                            _backups.BackupIfExists(luaPath, sessionDir, "stplug-in");
+                            await File.WriteAllBytesAsync(luaPath, updated, ct).ConfigureAwait(false);
+                            details.Add($"Added missing addappid({appId}) to {name}");
+                            plannedOrFixed++;
+                            bytes = updated;
+                        }
                     }
 
-                    if (File.Exists(configMfTarget))
+                    var text = Encoding.UTF8.GetString(bytes);
+                    foreach (Match m in SetManifestIdRegex().Matches(text))
                     {
-                        File.Copy(configMfTarget, mfTarget, overwrite: false);
-                        details.Add($"Restored manifest {mfName} from config\\depotcache");
-                        fixedCount++;
-                        continue;
-                    }
+                        var depotStr = m.Groups[1].Value;
+                        var mfName = $"{depotStr}_{m.Groups[2].Value}.manifest";
+                        var mfTarget = Path.Combine(depotCacheDir, mfName);
+                        var configMfTarget = Path.Combine(configDepotDir, mfName);
 
-                    var fetchedBytes = await TryFetchMissingManifestAsync(appId, depotStr, mfName, ct).ConfigureAwait(false);
-                    if (fetchedBytes is not null)
-                    {
-                        await File.WriteAllBytesAsync(mfTarget, fetchedBytes, ct).ConfigureAwait(false);
-                        if (Directory.Exists(configDepotDir))
-                            await File.WriteAllBytesAsync(configMfTarget, fetchedBytes, ct).ConfigureAwait(false);
+                        if (File.Exists(mfTarget))
+                        {
+                            if (Directory.Exists(configDepotDir) && !File.Exists(configMfTarget))
+                            {
+                                if (dryRun)
+                                {
+                                    details.Add($"[DRY-RUN] Would sync manifest {mfName} to config\\depotcache");
+                                    plannedOrFixed++;
+                                }
+                                else
+                                {
+                                    File.Copy(mfTarget, configMfTarget, overwrite: false);
+                                    details.Add($"Synced manifest {mfName} to config\\depotcache");
+                                    plannedOrFixed++;
+                                }
+                            }
+                            continue;
+                        }
 
-                        details.Add($"Fetched missing manifest {mfName}");
-                        fixedCount++;
-                    }
-                    else if (!IsSharedRedistDepot(depotStr))
-                    {
-                        details.Add($"Manifest {mfName} not hosted in upstream mirrors (may require re-loading latest Lua)");
+                        if (File.Exists(configMfTarget))
+                        {
+                            if (dryRun)
+                            {
+                                details.Add($"[DRY-RUN] Would restore manifest {mfName} from config\\depotcache");
+                                plannedOrFixed++;
+                            }
+                            else
+                            {
+                                File.Copy(configMfTarget, mfTarget, overwrite: false);
+                                details.Add($"Restored manifest {mfName} from config\\depotcache");
+                                plannedOrFixed++;
+                            }
+                            continue;
+                        }
+
+                        if (dryRun)
+                        {
+                            if (!IsSharedRedistDepot(depotStr))
+                            {
+                                details.Add($"[DRY-RUN] Would fetch missing manifest {mfName}");
+                                plannedOrFixed++;
+                            }
+                            continue;
+                        }
+
+                        var fetchedBytes = await TryFetchMissingManifestAsync(appId, depotStr, mfName, ct).ConfigureAwait(false);
+                        if (fetchedBytes is not null)
+                        {
+                            await File.WriteAllBytesAsync(mfTarget, fetchedBytes, ct).ConfigureAwait(false);
+                            if (Directory.Exists(configDepotDir))
+                                await File.WriteAllBytesAsync(configMfTarget, fetchedBytes, ct).ConfigureAwait(false);
+
+                            details.Add($"Fetched missing manifest {mfName}");
+                            plannedOrFixed++;
+                        }
+                        else if (!IsSharedRedistDepot(depotStr))
+                        {
+                            details.Add($"Manifest {mfName} not hosted in upstream mirrors (may require re-loading latest Lua)");
+                        }
                     }
                 }
             }
         }
 
-        _logger.Info("REPAIR", $"SteamTools artifact repair completed ({fixedCount} change(s)).");
+        // 4. Safe-fix BootStrapperInhibitAll inside steam.cfg
+        var steamCfg = Path.Combine(steamRoot, "steam.cfg");
+        if (File.Exists(steamCfg))
+        {
+            var lines = await File.ReadAllLinesAsync(steamCfg, ct).ConfigureAwait(false);
+            if (lines.Any(l => l.Contains("BootStrapperInhibitAll", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (dryRun)
+                {
+                    details.Add("[DRY-RUN] Would back up steam.cfg and remove BootStrapperInhibitAll");
+                    plannedOrFixed++;
+                }
+                else
+                {
+                    _backups.BackupIfExists(steamCfg, sessionDir, "steam-cfg");
+                    var cleaned = lines.Where(l => !l.Contains("BootStrapperInhibitAll", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    await File.WriteAllLinesAsync(steamCfg, cleaned, ct).ConfigureAwait(false);
+                    details.Add("Removed BootStrapperInhibitAll from steam.cfg (backed up first)");
+                    plannedOrFixed++;
+                }
+            }
+        }
+
+        if (dryRun)
+        {
+            return new RepairActionResult(
+                true,
+                plannedOrFixed > 0
+                    ? $"[DRY-RUN] {plannedOrFixed} repair action(s) planned (no files changed)."
+                    : "[DRY-RUN] No safe-fix repairs needed.",
+                details);
+        }
+
+        _logger.Info("REPAIR", $"SteamTools artifact repair completed ({plannedOrFixed} change(s)).");
         return new RepairActionResult(
             true,
-            fixedCount > 0 ? $"Fixed {fixedCount} SteamTools artifact issue(s)." : "All SteamTools Lua & manifest files are already healthy.",
+            plannedOrFixed > 0 ? $"Fixed {plannedOrFixed} SteamTools artifact issue(s)." : "All SteamTools Lua & manifest files are already healthy.",
             details);
     }
 
@@ -636,24 +903,35 @@ public sealed partial class SteamRepairService
             details);
     }
 
+    private static IReadOnlyCollection<string> GetSteamLibraryFolders(string steamRoot)
+    {
+        var libs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { steamRoot };
+        var vdfPath = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+        if (File.Exists(vdfPath))
+        {
+            try
+            {
+                var vdfText = File.ReadAllText(vdfPath);
+                foreach (Match m in VdfPathRegex().Matches(vdfText))
+                {
+                    var clean = m.Groups[1].Value.Replace(@"\\", @"\");
+                    if (Directory.Exists(clean)) libs.Add(clean);
+                }
+            }
+            catch
+            {
+                // Ignore unreadable libraryfolders.vdf.
+            }
+        }
+        return libs;
+    }
+
     public static string? LocateGameInstallFolder(string steamRoot, int appId)
     {
         if (string.IsNullOrWhiteSpace(steamRoot) || !Directory.Exists(steamRoot))
             return null;
 
-        var libs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { steamRoot };
-        var vdfPath = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
-        if (File.Exists(vdfPath))
-        {
-            var vdfText = File.ReadAllText(vdfPath);
-            foreach (Match m in VdfPathRegex().Matches(vdfText))
-            {
-                var clean = m.Groups[1].Value.Replace(@"\\", @"\");
-                if (Directory.Exists(clean)) libs.Add(clean);
-            }
-        }
-
-        foreach (var lib in libs)
+        foreach (var lib in GetSteamLibraryFolders(steamRoot))
         {
             var acfPath = Path.Combine(lib, "steamapps", $"appmanifest_{appId}.acf");
             if (!File.Exists(acfPath)) continue;
