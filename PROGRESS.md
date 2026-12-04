@@ -67,3 +67,8 @@
   - `Mesh` **2.76%** | `Starfield` **3.89%** | `Scanline` **2.01%** | `RainOnGlass` **1.64%** | `Bokeh` **1.79%** | `IsometricGrid` **2.03%** | `Aurora` **4.15%**
   - `Topographic` **3.46%** | `FilmGrain` **3.24%** | `HexLattice` **0.81%** | `InkBloom` **3.09%** | `VinylGroove` **2.53%** | `Waves` **3.40%** | `Static` **0.00%**
   - **Max Idle CPU**: **4.15%** (all 14 under 5% budget).
+
+## Completed: Streaming Updater & Timed Auto-Dismiss Update Toast
+- Added `ResilientHttpClient.DownloadToFileAsync` with streaming disk writes, 10-minute transfer timeout (fixing 15s timeout failures on 163 MB `STLoader.exe` downloads), and byte/percent progress reporting.
+- Updated `UpdateService.ApplySilentUpdateAsync` to stream both `STLoader-patch.zip` and `STLoader.exe`, report live `%` / MB progress, preflight directory writeability, and clean staging directories on error.
+- Added timed auto-dismiss countdown progress bar (`UpdateToastRemainingFraction`, `UpdateToastCountdownText`, `TriggerUpdateToast`, `TickUpdateToast`) and live download `ProgressBar` to both **Settings -> Network** and the top-right update toast (pauses timer on mouse hover or active download; stops `DispatcherTimer` when hidden/closed).

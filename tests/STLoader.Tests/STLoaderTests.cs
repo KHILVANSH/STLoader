@@ -1240,6 +1240,26 @@ public sealed class STLoaderTests : IDisposable
                         disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
                     }
 
+                    // Verify timed update toast countdown bar, hover pause, and auto-dismiss.
+                    vm.TriggerUpdateToast("NEW UPDATE AVAILABLE", "Update available: v9.9.9", durationSeconds: 2.0, autoDismiss: true);
+                    disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    Assert.True(vm.IsUpdateToastVisible);
+                    Assert.Equal(1.0, vm.UpdateToastRemainingFraction, 2);
+
+                    vm.IsUpdateToastHovered = true;
+                    vm.TickUpdateToast(1.0);
+                    Assert.True(vm.IsUpdateToastVisible);
+                    Assert.Equal(1.0, vm.UpdateToastRemainingFraction, 2);
+
+                    vm.IsUpdateToastHovered = false;
+                    vm.TickUpdateToast(1.0);
+                    Assert.True(vm.IsUpdateToastVisible);
+                    Assert.InRange(vm.UpdateToastRemainingFraction, 0.45, 0.55);
+
+                    vm.TickUpdateToast(1.2);
+                    Assert.False(vm.IsUpdateToastVisible);
+                    Assert.Equal(0.0, vm.UpdateToastRemainingFraction, 2);
+
                     // Restore Calm default Waves & General section cleanly.
                     vm.SelectedBackgroundStyle = "Waves";
                     vm.ExitSettingsView();
@@ -1365,13 +1385,20 @@ public sealed class STLoaderTests : IDisposable
         Assert.StartsWith("NEW_MANAGED_PAYLOAD_BYTES", await File.ReadAllTextAsync(Path.Combine(unpackedDir, "STLoader.dll")));
         Assert.True(File.Exists(Path.Combine(unpackedDir, "config.default.json")));
 
-        // 2. Single-file folder (no STLoader.dll) => uses silent binary download.
+        // 2. Single-file folder (no STLoader.dll) => uses silent streamed binary download + progress reporting.
         var singleDir = Path.Combine(_tempDir, "single_app");
         Directory.CreateDirectory(singleDir);
+        double maxReportedPct = 0;
+        var pctProgress = new Progress<double>(pct => { if (pct > maxReportedPct) maxReportedPct = pct; });
 
-        var exeResult = await updater.ApplySilentUpdateAsync(check, launchUpdaterProcess: false, targetAppDirOverride: singleDir);
+        var exeResult = await updater.ApplySilentUpdateAsync(
+            check,
+            launchUpdaterProcess: false,
+            targetAppDirOverride: singleDir,
+            percentProgress: pctProgress);
         Assert.True(exeResult.Succeeded, exeResult.Message);
         Assert.False(exeResult.UsedFilePatch);
+        Assert.Equal(100.0, maxReportedPct);
         var writtenExe = await File.ReadAllBytesAsync(Path.Combine(singleDir, "STLoader.exe"));
         Assert.Equal((byte)'M', writtenExe[0]);
         Assert.Equal((byte)'Z', writtenExe[1]);

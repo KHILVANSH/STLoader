@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -8,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using STLoader.Models;
@@ -36,6 +38,8 @@ public partial class MainWindow : Window
     private long _lastMouseNavTick;
     private int _lastViewportFirst = -1;
     private int _lastViewportLast = -1;
+    private DispatcherTimer? _updateToastTimer;
+    private DateTime _lastToastTickUtc = DateTime.UtcNow;
 
     public MainWindow()
     {
@@ -46,6 +50,20 @@ public partial class MainWindow : Window
 
         _vm.ProcessingLogs.CollectionChanged += ProcessingLogs_CollectionChanged;
         _vm.NsfwPromptRequested += OnNsfwPromptRequested;
+        _vm.PropertyChanged += MainViewModel_PropertyChanged;
+
+        _updateToastTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) =>
+        {
+            var now = DateTime.UtcNow;
+            var elapsed = Math.Clamp((now - _lastToastTickUtc).TotalSeconds, 0.0, 0.5);
+            _lastToastTickUtc = now;
+            _vm.TickUpdateToast(elapsed);
+        }, Dispatcher);
+        if (_vm.IsUpdateToastVisible)
+        {
+            _lastToastTickUtc = DateTime.UtcNow;
+            _updateToastTimer.Start();
+        }
 
         Loaded += (_, _) =>
         {
@@ -75,6 +93,25 @@ public partial class MainWindow : Window
         };
     }
 
+    private void MainViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.IsUpdateToastVisible) || _updateToastTimer is null || _isClosed)
+            return;
+
+        if (_vm.IsUpdateToastVisible)
+        {
+            _lastToastTickUtc = DateTime.UtcNow;
+            _updateToastTimer.Start();
+        }
+        else
+        {
+            _updateToastTimer.Stop();
+        }
+    }
+
+    private void UpdateToast_MouseEnter(object sender, MouseEventArgs e) => _vm.IsUpdateToastHovered = true;
+    private void UpdateToast_MouseLeave(object sender, MouseEventArgs e) => _vm.IsUpdateToastHovered = false;
+
     private void UpdateBackgroundFocusState(bool blurred)
     {
         if (_isClosed) return;
@@ -91,6 +128,7 @@ public partial class MainWindow : Window
             return;
 
         _isClosed = true;
+        _updateToastTimer?.Stop();
         _vm.IsWindowBlurredOrHidden = true;
         StopSmoothScroll();
 
@@ -104,6 +142,7 @@ public partial class MainWindow : Window
         DisposeWebView(TrailerWebView, ref _compactWebViewReady);
         DisposeWebView(ExpandedTrailerWebView, ref _expandedWebViewReady);
 
+        _vm.PropertyChanged -= MainViewModel_PropertyChanged;
         _vm.ProcessingLogs.CollectionChanged -= ProcessingLogs_CollectionChanged;
         _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
         _vm.Dispose();

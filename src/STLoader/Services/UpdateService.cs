@@ -162,7 +162,8 @@ public sealed class UpdateService
         IProgress<string>? statusProgress = null,
         bool launchUpdaterProcess = true,
         string? targetAppDirOverride = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<double>? percentProgress = null)
     {
         if (!check.UpdateAvailable)
             return new SelfUpdateResult(false, false, false, "STLoader is already up to date.");
@@ -174,6 +175,9 @@ public sealed class UpdateService
         if (string.IsNullOrWhiteSpace(exePath))
             return new SelfUpdateResult(false, false, false, "Could not locate current STLoader executable path.");
 
+        if (!HasDirectoryWriteAccess(appDir))
+            return new SelfUpdateResult(false, false, false, "Cannot update in a protected folder without write permission. Move STLoader to a user folder or run as administrator.");
+
         var isSingleFile = IsSingleFileBundle(appDir);
         var stagingDir = Path.Combine(Path.GetTempPath(), $"STLoader_Upd_{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDir);
@@ -184,14 +188,26 @@ public sealed class UpdateService
             if (!isSingleFile && !string.IsNullOrWhiteSpace(check.PatchZipDownloadUrl))
             {
                 statusProgress?.Report($"Downloading file patch ({check.LatestVersion})...");
-                var patchRes = await _http.GetAsync(check.PatchZipDownloadUrl, ct).ConfigureAwait(false);
-                if (patchRes.Success && patchRes.Bytes is { Length: > 64 })
-                {
-                    var zipPath = Path.Combine(stagingDir, "STLoader-patch.zip");
-                    await File.WriteAllBytesAsync(zipPath, patchRes.Bytes, ct).ConfigureAwait(false);
+                var zipPath = Path.Combine(stagingDir, "STLoader-patch.zip");
+                var dlPatch = await _http.DownloadToFileAsync(
+                    check.PatchZipDownloadUrl,
+                    zipPath,
+                    new Progress<(long Down, long? Total)>(p =>
+                    {
+                        if (p.Total is > 0)
+                        {
+                            var pct = Math.Clamp(p.Down * 100.0 / p.Total.Value, 0, 100);
+                            percentProgress?.Report(pct);
+                            statusProgress?.Report($"Downloading file patch {check.LatestVersion}: {pct:F0}%");
+                        }
+                    }),
+                    ct).ConfigureAwait(false);
 
+                if (dlPatch.Succeeded && File.Exists(zipPath) && new FileInfo(zipPath).Length > 64)
+                {
                     var payloadDir = Path.Combine(stagingDir, "payload");
                     ZipFile.ExtractToDirectory(zipPath, payloadDir, overwriteFiles: true);
+                    percentProgress?.Report(100);
 
                     if (launchUpdaterProcess)
                     {
@@ -208,7 +224,7 @@ public sealed class UpdateService
                     {
                         if (!string.IsNullOrWhiteSpace(targetAppDirOverride))
                             CopyDirectoryRecursive(payloadDir, appDir);
-                        try { Directory.Delete(stagingDir, recursive: true); } catch { }
+                        CleanupDirectoryQuietly(stagingDir);
                     }
 
                     _logger.Info("UPDATE", $"Prepared silent file-only patch for {check.LatestVersion}");
@@ -217,22 +233,43 @@ public sealed class UpdateService
                 }
             }
 
-            // Fallback / standalone portable single-file update: silent in-app binary download + hidden swap.
+            // Fallback / standalone portable single-file update: silent streamed binary download + hidden swap.
             if (string.IsNullOrWhiteSpace(check.AssetDownloadUrl))
-                return new SelfUpdateResult(false, false, false, "No downloadable release asset URL found.");
-
-            statusProgress?.Report($"Downloading update {check.LatestVersion} in background...");
-            var exeRes = await _http.GetAsync(check.AssetDownloadUrl, ct).ConfigureAwait(false);
-            if (!exeRes.Success || exeRes.Bytes is null || exeRes.Bytes.Length < 100_000 ||
-                exeRes.Bytes[0] != (byte)'M' || exeRes.Bytes[1] != (byte)'Z')
             {
-                return new SelfUpdateResult(false, false, false,
-                    $"Could not download valid update binary ({exeRes.ErrorMessage ?? "invalid PE header"}).");
+                CleanupDirectoryQuietly(stagingDir);
+                return new SelfUpdateResult(false, false, false, "No downloadable release asset URL found.");
             }
 
+            statusProgress?.Report($"Downloading update {check.LatestVersion} in background...");
             var newExePath = Path.Combine(stagingDir, "STLoader.exe");
-            await File.WriteAllBytesAsync(newExePath, exeRes.Bytes, ct).ConfigureAwait(false);
+            var dlExe = await _http.DownloadToFileAsync(
+                check.AssetDownloadUrl,
+                newExePath,
+                new Progress<(long Down, long? Total)>(p =>
+                {
+                    var mbDone = p.Down / (1024.0 * 1024.0);
+                    if (p.Total is > 0)
+                    {
+                        var pct = Math.Clamp(p.Down * 100.0 / p.Total.Value, 0, 100);
+                        var mbTotal = p.Total.Value / (1024.0 * 1024.0);
+                        percentProgress?.Report(pct);
+                        statusProgress?.Report($"Downloading {check.LatestVersion}: {pct:F0}% ({mbDone:F1} / {mbTotal:F1} MB)");
+                    }
+                    else
+                    {
+                        statusProgress?.Report($"Downloading {check.LatestVersion}: {mbDone:F1} MB...");
+                    }
+                }),
+                ct).ConfigureAwait(false);
 
+            if (!dlExe.Succeeded || !IsValidPeExecutable(newExePath))
+            {
+                CleanupDirectoryQuietly(stagingDir);
+                return new SelfUpdateResult(false, false, false,
+                    $"Could not download valid update binary ({dlExe.ErrorMessage ?? "invalid PE header"}).");
+            }
+
+            percentProgress?.Report(100);
             if (launchUpdaterProcess)
             {
                 statusProgress?.Report("Replacing executable and restarting STLoader...");
@@ -251,7 +288,7 @@ public sealed class UpdateService
                     Directory.CreateDirectory(appDir);
                     File.Copy(newExePath, Path.Combine(appDir, "STLoader.exe"), overwrite: true);
                 }
-                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+                CleanupDirectoryQuietly(stagingDir);
             }
 
             _logger.Info("UPDATE", $"Prepared silent single-file update for {check.LatestVersion}");
@@ -260,8 +297,55 @@ public sealed class UpdateService
         }
         catch (Exception ex)
         {
+            CleanupDirectoryQuietly(stagingDir);
             _logger.Error("UPDATE", $"Silent update failed: {ex.Message}");
             return new SelfUpdateResult(false, false, false, $"Update failed: {ex.Message}");
+        }
+    }
+
+    private static bool IsValidPeExecutable(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length < 100_000)
+                return false;
+            Span<byte> hdr = stackalloc byte[2];
+            using var fs = File.OpenRead(path);
+            return fs.Read(hdr) == 2 && hdr[0] == (byte)'M' && hdr[1] == (byte)'Z';
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasDirectoryWriteAccess(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".upd_probe_{Guid.NewGuid():N}");
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void CleanupDirectoryQuietly(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+            // Best-effort staging cleanup.
         }
     }
 

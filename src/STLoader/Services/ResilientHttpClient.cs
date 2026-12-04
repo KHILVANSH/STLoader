@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -33,6 +34,8 @@ public sealed record HttpFetchResult(
 public sealed class ResilientHttpClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly HttpMessageHandler _handler;
+    private readonly bool _ownsHandler;
     private readonly AppConfig _config;
     private readonly AppLogger _logger;
 
@@ -41,14 +44,15 @@ public sealed class ResilientHttpClient : IDisposable
         _config = config;
         _logger = logger;
 
-        var handler = customHandler ?? new SocketsHttpHandler
+        _ownsHandler = customHandler is null;
+        _handler = customHandler ?? new SocketsHttpHandler
         {
             ConnectTimeout = TimeSpan.FromSeconds(Math.Clamp(config.ConnectTimeoutSeconds, 1, 60)),
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2)
         };
 
-        _http = new HttpClient(handler)
+        _http = new HttpClient(_handler, disposeHandler: false)
         {
             Timeout = TimeSpan.FromSeconds(Math.Clamp(config.RequestTimeoutSeconds, 2, 120))
         };
@@ -57,6 +61,111 @@ public sealed class ResilientHttpClient : IDisposable
         {
             _http.DefaultRequestHeaders.UserAgent.ParseAdd(config.UserAgent);
         }
+    }
+
+    /// <summary>
+    /// Streams a large file (such as an app release asset or patch archive) directly to disk
+    /// using an extended transfer timeout and reporting downloaded/total byte progress.
+    /// </summary>
+    public async Task<(bool Succeeded, int StatusCode, long BytesWritten, string? ErrorMessage)> DownloadToFileAsync(
+        string url,
+        string destinationPath,
+        IProgress<(long DownloadedBytes, long? TotalBytes)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var maxRetries = Math.Clamp(_config.MaxRetries, 0, 5);
+        var baseDelay = Math.Clamp(_config.RetryBaseDelayMs, 50, 5000);
+
+        using var streamClient = new HttpClient(_handler, disposeHandler: false)
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+        if (!string.IsNullOrWhiteSpace(_config.UserAgent))
+            streamClient.DefaultRequestHeaders.UserAgent.ParseAdd(_config.UserAgent);
+
+        for (var attempt = 0; attempt <= maxRetries; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                using var resp = await streamClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                var status = (int)resp.StatusCode;
+
+                if (resp.IsSuccessStatusCode)
+                {
+                    var totalBytes = resp.Content.Headers.ContentLength;
+                    var destDir = Path.GetDirectoryName(destinationPath);
+                    if (!string.IsNullOrEmpty(destDir))
+                        Directory.CreateDirectory(destDir);
+
+                    var partPath = destinationPath + ".part";
+                    long written = 0;
+                    await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                    await using (var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                    {
+                        var buffer = new byte[65536];
+                        long lastReported = 0;
+                        int read;
+                        while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                        {
+                            await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                            written += read;
+                            if (written - lastReported >= 131072 || (totalBytes.HasValue && written >= totalBytes.Value))
+                            {
+                                lastReported = written;
+                                progress?.Report((written, totalBytes));
+                            }
+                        }
+                    }
+
+                    progress?.Report((written, totalBytes));
+                    File.Move(partPath, destinationPath, overwrite: true);
+                    _logger.Download(url, $"HTTP {status}", written);
+                    return (true, status, written, null);
+                }
+
+                var shouldRetry = status is 408 or 429 or >= 500;
+                if (!shouldRetry || attempt == maxRetries)
+                {
+                    _logger.Download(url, $"HTTP {status}", 0);
+                    return (false, status, 0, $"HTTP {status} ({resp.ReasonPhrase})");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return (false, 0, 0, "Download cancelled.");
+            }
+            catch (OperationCanceledException ex)
+            {
+                if (attempt == maxRetries)
+                {
+                    _logger.Warn("HTTP", $"Stream timeout for {url}: {ex.Message}");
+                    return (false, 0, 0, "Download timed out.");
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                var failureKind = IsBlockedOrOffline(ex)
+                    ? NetworkFailureKind.OfflineOrBlocked
+                    : NetworkFailureKind.HttpError;
+                if (attempt == maxRetries)
+                {
+                    _logger.Warn("HTTP", $"{failureKind} stream for {url}: {ex.Message}");
+                    return (false, 0, 0, ex.Message);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("HTTP", $"Unexpected stream download error for {url}: {ex.Message}");
+                return (false, 0, 0, ex.Message);
+            }
+
+            var delayMs = (int)(baseDelay * Math.Pow(2, attempt)) + Random.Shared.Next(30, 120);
+            await Task.Delay(delayMs, ct).ConfigureAwait(false);
+        }
+
+        return (false, 0, 0, "All download retry attempts exhausted.");
     }
 
     public Task<HttpFetchResult> GetAsync(string url, CancellationToken ct = default) =>
@@ -191,5 +300,10 @@ public sealed class ResilientHttpClient : IDisposable
         return true;
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        if (_ownsHandler)
+            _handler.Dispose();
+    }
 }

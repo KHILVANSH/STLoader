@@ -124,6 +124,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isCheckingUpdates;
     private bool _isUpdatingApp;
     private bool _isUpdateToastVisible;
+    private string _updateToastTitle = "NEW UPDATE AVAILABLE";
+    private double _updateToastTotalSeconds = 10.0;
+    private double _updateToastRemainingSeconds = 10.0;
+    private bool _isUpdateToastAutoDismissEnabled = true;
+    private bool _isUpdateToastHovered;
+    private double _updateDownloadPercent;
     private string _lastNsfwPromptQuery = string.Empty;
     private bool _isRepairBusy;
     private string _repairStatusMessage = "Run diagnostics to check Steam and SteamTools health.";
@@ -185,7 +191,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         BackupCloudCommand = new RelayCommand(p => _ = ExecuteCloudBackupAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
         RestoreCloudCommand = new RelayCommand(p => _ = ExecuteCloudRestoreAsync(p as GameItemViewModel), _ => !IsCloudBusy && (ActiveTab == ViewTabMode.Loaded || CloudTargetAppId > 0));
         BackupAllLoadedCommand = new RelayCommand(_ => _ = ExecuteBackupAllLoadedAsync(), _ => !IsCloudBusy);
-        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => !IsCheckingUpdates && !IsUpdatingApp);
+        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(userInitiated: true), _ => !IsCheckingUpdates && !IsUpdatingApp);
         UpdateAppCommand = new RelayCommand(_ => _ = ExecuteSilentUpdateAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
         SyncConfigFilesCommand = new RelayCommand(_ => _ = ExecuteSyncConfigFilesAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
         PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
@@ -222,7 +228,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (_config.AutoUpdateFromRepo)
         {
-            _ = CheckForUpdatesAsync();
+            _ = CheckForUpdatesAsync(userInitiated: false);
         }
     }
 
@@ -613,7 +619,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _configService.Save(_config);
                 OnPropertyChanged();
                 if (!value) IsUpdateToastVisible = false;
-                else if (HasAvailableUpdate) IsUpdateToastVisible = true;
+                else if (HasAvailableUpdate && LastUpdateResult is not null)
+                    TriggerUpdateToast("NEW UPDATE AVAILABLE", LastUpdateResult.Message, durationSeconds: 10.0, autoDismiss: true);
             }
         }
     }
@@ -622,6 +629,69 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get => _isUpdateToastVisible;
         set => SetProperty(ref _isUpdateToastVisible, value);
+    }
+
+    public string UpdateToastTitle
+    {
+        get => _updateToastTitle;
+        set => SetProperty(ref _updateToastTitle, value);
+    }
+
+    public double UpdateToastRemainingFraction =>
+        !_isUpdateToastAutoDismissEnabled
+            ? 1.0
+            : Math.Clamp(_updateToastRemainingSeconds / Math.Max(0.1, _updateToastTotalSeconds), 0.0, 1.0);
+
+    public string UpdateToastCountdownText =>
+        IsUpdatingApp ? "Updating..."
+        : !_isUpdateToastAutoDismissEnabled ? string.Empty
+        : _isUpdateToastHovered ? "Paused"
+        : $"{Math.Ceiling(Math.Max(0.1, _updateToastRemainingSeconds)):0}s";
+
+    public double UpdateDownloadPercent
+    {
+        get => _updateDownloadPercent;
+        set => SetProperty(ref _updateDownloadPercent, Math.Clamp(value, 0, 100));
+    }
+
+    public bool ShowToastUpdateButton => HasAvailableUpdate && !IsUpdatingApp;
+
+    public bool IsUpdateToastHovered
+    {
+        get => _isUpdateToastHovered;
+        set
+        {
+            if (SetProperty(ref _isUpdateToastHovered, value))
+                OnPropertyChanged(nameof(UpdateToastCountdownText));
+        }
+    }
+
+    public void TriggerUpdateToast(string title, string message, double durationSeconds = 9.0, bool autoDismiss = true)
+    {
+        UpdateToastTitle = title;
+        UpdateStatusMessage = message;
+        _updateToastTotalSeconds = Math.Max(0.5, durationSeconds);
+        _updateToastRemainingSeconds = _updateToastTotalSeconds;
+        _isUpdateToastAutoDismissEnabled = autoDismiss;
+        OnPropertyChanged(nameof(UpdateToastRemainingFraction));
+        OnPropertyChanged(nameof(UpdateToastCountdownText));
+        IsUpdateToastVisible = true;
+    }
+
+    public void TickUpdateToast(double elapsedSeconds)
+    {
+        if (!IsUpdateToastVisible || !_isUpdateToastAutoDismissEnabled || _isUpdateToastHovered || IsUpdatingApp)
+            return;
+
+        if (elapsedSeconds <= 0)
+            return;
+
+        _updateToastRemainingSeconds = Math.Max(0.0, _updateToastRemainingSeconds - elapsedSeconds);
+        OnPropertyChanged(nameof(UpdateToastRemainingFraction));
+        OnPropertyChanged(nameof(UpdateToastCountdownText));
+
+        if (_updateToastRemainingSeconds <= 0.0)
+            IsUpdateToastVisible = false;
     }
 
     public string UpdateRepo
@@ -662,6 +732,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 CheckUpdatesCommand.RaiseCanExecuteChanged();
                 UpdateAppCommand.RaiseCanExecuteChanged();
                 SyncConfigFilesCommand.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(ShowToastUpdateButton));
+                OnPropertyChanged(nameof(UpdateToastCountdownText));
             }
         }
     }
@@ -682,7 +754,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _lastUpdateResult, value))
+            {
                 OnPropertyChanged(nameof(HasAvailableUpdate));
+                OnPropertyChanged(nameof(ShowToastUpdateButton));
+            }
         }
     }
 
@@ -2251,18 +2326,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return RunRepairAsync(() => _repair.FixGameError54Async(appId));
     }
 
-    private async Task CheckForUpdatesAsync()
+    private async Task CheckForUpdatesAsync(bool userInitiated = true)
     {
         if (IsCheckingUpdates || IsUpdatingApp) return;
         IsCheckingUpdates = true;
         UpdateStatusMessage = "Checking GitHub releases...";
         try
         {
-            var res = await _updater.CheckForUpdatesAsync();
+            var res = await _updater.CheckForUpdatesAsync(_lifetimeCts.Token);
             LastUpdateResult = res;
             UpdateStatusMessage = res.Message;
-            if (res.UpdateAvailable && ShowUpdateToastNotifications)
-                IsUpdateToastVisible = true;
+
+            if (res.UpdateAvailable && (userInitiated || ShowUpdateToastNotifications))
+            {
+                TriggerUpdateToast("NEW UPDATE AVAILABLE", res.Message, durationSeconds: 10.0, autoDismiss: true);
+            }
+            else if (userInitiated)
+            {
+                var title = res.Succeeded ? "UP TO DATE" : "UPDATE CHECK FAILED";
+                TriggerUpdateToast(title, res.Message, durationSeconds: 6.5, autoDismiss: true);
+            }
         }
         finally
         {
@@ -2274,33 +2357,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (IsUpdatingApp || IsCheckingUpdates) return;
         IsUpdatingApp = true;
+        UpdateDownloadPercent = 0;
+        TriggerUpdateToast("UPDATING STLOADER", "Preparing in-app update...", durationSeconds: 9.0, autoDismiss: false);
         try
         {
             var check = LastUpdateResult;
             if (check is null || !check.Succeeded || !check.UpdateAvailable)
             {
                 UpdateStatusMessage = "Checking GitHub releases...";
-                check = await _updater.CheckForUpdatesAsync();
+                check = await _updater.CheckForUpdatesAsync(_lifetimeCts.Token);
                 LastUpdateResult = check;
                 UpdateStatusMessage = check.Message;
                 if (!check.UpdateAvailable)
+                {
+                    var title = check.Succeeded ? "UP TO DATE" : "UPDATE CHECK FAILED";
+                    TriggerUpdateToast(title, check.Message, durationSeconds: 6.5, autoDismiss: true);
                     return;
+                }
             }
 
             var progress = new Progress<string>(msg => UpdateStatusMessage = msg);
-            var res = await _updater.ApplySilentUpdateAsync(check, progress);
+            var pctProgress = new Progress<double>(pct => UpdateDownloadPercent = pct);
+            var res = await _updater.ApplySilentUpdateAsync(check, progress, percentProgress: pctProgress, ct: _lifetimeCts.Token);
             UpdateStatusMessage = res.Message;
             StatusMessage = res.Message;
 
             if (res.Succeeded)
             {
-                IsUpdateToastVisible = false;
+                UpdateDownloadPercent = 100;
+                TriggerUpdateToast("RESTARTING STLOADER", res.Message, durationSeconds: 3.0, autoDismiss: true);
                 if (res.RestartTriggered)
                 {
                     await Task.Delay(350);
                     System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
                         System.Windows.Application.Current.Shutdown(0));
                 }
+            }
+            else
+            {
+                TriggerUpdateToast("UPDATE FAILED", res.Message, durationSeconds: 10.0, autoDismiss: true);
             }
         }
         finally
@@ -2313,12 +2408,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (IsUpdatingApp || IsCheckingUpdates) return;
         IsUpdatingApp = true;
+        UpdateDownloadPercent = 0;
         UpdateStatusMessage = "Syncing latest source & config files...";
         try
         {
-            var (ok, msg) = await _updater.SyncConfigFilesAsync(_configService);
+            var (ok, msg) = await _updater.SyncConfigFilesAsync(_configService, _lifetimeCts.Token);
             UpdateStatusMessage = msg;
             StatusMessage = msg;
+            TriggerUpdateToast(ok ? "CONFIG FILES SYNCED" : "CONFIG SYNC FAILED", msg, durationSeconds: 6.5, autoDismiss: true);
         }
         finally
         {
