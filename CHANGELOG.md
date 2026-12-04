@@ -1,0 +1,22 @@
+# Changelog
+
+## v1.5.0 (2026-12-04)
+- **Built-in Staging Engine & SteamTools Toggle (P6)**: Added [INJECTOR_DESIGN.md](INJECTOR_DESIGN.md) and `LuaScriptParser`; `BuiltInPrimary` stages scripts into `%USERPROFILE%\Documents\STLoader\lua-scripts\` and depot manifests cleanly with backup-safe unload, while keeping external SteamTools (`stplug-in`) behind a toggle in **Settings -> Injection**.
+- **Accessible Credits Redirects (P7)**: Added keyboard-focusable, screen-reader-labelled external links (`Open GitHub Repository`, `Releases Page`, `Report Bug / Issues`) inside **Settings -> About & Feedback**.
+- **Enhanced Steam Repair Suite (P5)**: Added `DiagnosticSeverity` levels (`[OK]`, `[WARN]`, `[CRIT]`), **Dry-Run Preview**, **Safe-Fix Issues**, absent depot content checks (`appmanifest_*.acf`), corrupt VDF syntax detection, orphaned manifest checks, and `steam.cfg` `BootStrapperInhibitAll` cleanup.
+- **Settings Overhaul & Animated Backgrounds (P3 & P4)**: Replaced monolithic Settings page with 8 deep-linked sub-areas (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`), hiding search bar and top toolbar chrome while in Settings; added 4 subtle `12fps` token-driven background styles (`Waves`, `Aurora`, `Mesh`, `Static`) with live previews and Windows reduced-motion support.
+- **Documents Workspace (`%USERPROFILE%\Documents\STLoader\`) (P2)**: Automatic creation of `cloud-saves\`, `achievements\`, `lua-scripts\`, `backups\`, `logs\`, `themes\`, `crashlogs\`, and `cache\`, idempotent migration from legacy folders, and default cloud/achievement targets.
+- **Bug Cluster Fixes (P1)**:
+  - Cut idle RAM by ~70% Working Set (`494.6 MB -> 150.7 MB`) and ~81% Private (`417.3 MB -> 79.6 MB`) via WPF `RenderMode.SoftwareOnly`, bounded poster decoding (`DecodePixelWidth`), and `12fps` background cadence.
+  - Fixed Mouse `XButton1`/`XButton2` Back/Forward history stacks with text-input guards.
+  - Hardened `FeedbackService` with payload caps, 3x exponential backoff + jitter, full HTTP error text surfacing, and offline queueing (`Retry Queued`).
+
+## v1.4.2 (2026-11-29)
+- Fixed `ItemsControl is inconsistent with its items source` crash storm during game load/unload by replacing virtualized `ProcessingLogs` `ListBox` + synchronous `ScrollIntoView` with deferred scrolling on `ItemsControl`.
+- Added sanitized `crashlogs\` reporting and `CrashReportDialog` with one-click crash log, Explorer folder, clipboard, and bug-report redirect actions.
+
+## v1.4.1 (2026-11-27)
+- Filtered 18+ / NSFW categories strictly against verified adult metadata descriptors (`content_descriptors` `3`/`4`, adult notes) and added Steam mature cookies.
+
+## v1.4.0 (2026-11-27)
+- Added dark/light DWM window title bars, themed feedback dropdowns, Steamworks redist (`228980–228999`) repair improvements, guided 3-step cloud backup UX, 25 categories with **Load More** pagination, viewport skeleton card offloading, and cryptographic random catalog sampling.

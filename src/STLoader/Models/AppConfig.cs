@@ -9,6 +9,12 @@ public enum ThemePreference
     Light = 2
 }
 
+public enum InjectionEngineMode
+{
+    BuiltInPrimary = 0,
+    SteamToolsFallback = 1
+}
+
 /// <summary>
 /// Application configuration loaded from config.json.
 /// </summary>
@@ -21,6 +27,7 @@ public sealed class AppConfig
     public string LogDir { get; set; } = "logs";
 
     public ThemePreference Theme { get; set; } = ThemePreference.SystemDefault;
+    public InjectionEngineMode InjectionMode { get; set; } = InjectionEngineMode.BuiltInPrimary;
     public string BackgroundStyle { get; set; } = "Waves";
     public string LastSettingsSection { get; set; } = "General";
     public bool ShowNsfwContent { get; set; } = false;

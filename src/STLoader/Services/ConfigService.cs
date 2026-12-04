@@ -303,14 +303,33 @@ public sealed class ConfigService
             || Directory.Exists(GetStPluginDir(steamPath));
     }
 
-    public static bool IsAppInstalledInSteam(string steamPath, int appId)
+    public static bool IsAppInstalledInSteam(string steamPath, int appId, AppConfig? config = null)
     {
+        if (config is not null)
+        {
+            var builtinLua = Path.Combine(ResolveWorkspacePath(config, config.DownloadDir), $"{appId}.lua");
+            if (File.Exists(builtinLua))
+                return true;
+        }
+
         if (string.IsNullOrWhiteSpace(steamPath))
             return false;
 
         var luaInPlugin = Path.Combine(GetStPluginDir(steamPath), $"{appId}.lua");
         var luaInDepot = Path.Combine(GetDepotCacheDir(steamPath), $"{appId}.lua");
         return File.Exists(luaInPlugin) || File.Exists(luaInDepot);
+    }
+
+    public static string ResolveWorkspacePath(AppConfig config, string configuredPath)
+    {
+        if (Path.IsPathRooted(configuredPath))
+            return Path.GetFullPath(configuredPath);
+
+        var root = !string.IsNullOrWhiteSpace(config.ConfigFilePath)
+            ? Path.GetDirectoryName(config.ConfigFilePath)
+            : null;
+        root = string.IsNullOrWhiteSpace(root) ? GetDefaultDocumentsWorkspace() : root;
+        return Path.GetFullPath(Path.Combine(root, configuredPath));
     }
 
     public static string? DetectSteamPath()

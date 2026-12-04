@@ -1,63 +1,61 @@
 # STLoader
 
-**STLoader** is a fast, portable Windows x64 desktop tool (`C# .NET 8 + WPF`) for searching Steam games by title, AppID, or category, previewing 2:3 game posters, trailers, and screenshots, loading or unloading `.lua` and `.manifest` artifacts into SteamTools / Steam directories, and backing up save games and achievements to cloud storage.
+**STLoader** is a fast, lightweight Windows 10/11 x64 desktop application (`.NET 8 + WPF`) for browsing Steam games, managing `.lua` and `.manifest` library artifacts, backing up Steam game saves and achievements locally or to cloud drives, diagnosing common Steam issues, and customizing themes.
 
 [![Latest Release](https://img.shields.io/github/v/release/KHILVANSH/STLoader)](https://github.com/KHILVANSH/STLoader/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1E90FF)](https://github.com/KHILVANSH/STLoader/releases)
 
-## Download Portable Executable
+## Download Portable Single-File Executable
 
-Download the standalone single-file `STLoader.exe` from the [GitHub Releases](https://github.com/KHILVANSH/STLoader/releases/latest) page. No installer is required.
+Download `STLoader.exe` directly from the [GitHub Releases](https://github.com/KHILVANSH/STLoader/releases/latest) page. No installer is required.
 
-If launched from a read-only folder, STLoader automatically stores `config.json`, caches, downloads, backups, and logs under `%LocalAppData%\STLoader`.
+On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader\` (`cloud-saves\`, `achievements\`, `lua-scripts\`, `backups\`, `logs\`, `themes\`, `crashlogs\`, `cache\`) and idempotently migrates any legacy files placed next to the executable.
 
-## Key Features
+## Feature Matrix
 
-- **Lag-Free Debounced Search & Loader**: Waits until you pause typing (or press `Enter` immediately) while displaying a `"Looking for matching games..."` loader, backed by an in-memory + disk cache and multi-source fallback (`Steam Store`, `steamtools.site`, `SteamDB`).
-- **Search By Category**: Browse Steam genres (`Action`, `RPG`, `Strategy`, `Simulation`, `Adventure`, `Indie`, `Racing`, `Horror`, `Multiplayer`, `Open World`, `Survival`, `Singleplayer`) with tinted preview cards and descriptions.
-- **Themed Sorting**: Dark & Light mode `Sort` dropdown supporting **Relevance**, **Top**, **Newest**, and **Random** (`Shuffle`).
-- **NSFW Filter (Off by Default)**: Hides Adult-Only / explicit NSFW results (`Steam content descriptors 3 & 4`) by default and prompts you to toggle the setting only when you explicitly search for NSFW content.
-- **Steam-Like Media Carousel & Expanded Lightbox**: Watch HLS/MP4 trailers inline via `Microsoft Edge WebView2` + embedded `hls.js` and flip through screenshots with large `< Previous` / `Next >` buttons, `Expand Larger` lightbox view, mouse Back/Forward (`XButton1`/`XButton2`), and horizontal mouse tilt / side-scroll.
-- **Load, Unload & Fluid Processing Logs**: Validates `.lua` and `.manifest` magic headers, creates timestamped overwrite backups (`backups\YYYYMMDD-HHMMSS\`), complements missing `.manifest` dependencies, streams live timestamped processing logs, and safely unloads games while preserving shared depot manifests.
-- **History & Loaded Views**: Track recently visited/loaded/unloaded games under **History**, and manage active `.lua` games under **Loaded** with per-game **Saves**, **Ach**, and **Files** cloud backup toggles.
-- **Optional Cloud Save & Achievement Backup**: Auto-detects OneDrive, Google Drive Desktop, Dropbox, and iCloud folders (plus custom folders or `rclone` remotes) to snapshot and restore `userdata` saves and `appcache\stats` achievement binaries.
-- **Settings, Themes, Update Toast, Repair & Prerequisites**:
-  - `SystemDefault` (default), `Dark` (`#0D0D0D` neon-accented wavy backdrop), and `Light` (icy-blue wavy backdrop) themes.
-  - First-launch prerequisite checker (`.NET 8.0 Desktop Runtime`, `Steam`, `SteamTools`, `Edge WebView2`) with official download links.
-  - **Steam & SteamTools Repair Suite** in Settings: scans for missing `hid.dll`, misplaced `.lua` files in `depotcache`, corrupt `.lua`/`.manifest` files, missing `addappid()`, missing manifest refs, `steam.cfg` conflicts, clears stale Steam `appcache`/`httpcache`, restarts Steam cleanly, triggers `steam://flushconfig`, adds Windows Defender exclusion, repairs SteamTools loader, and unpacks SteamStub DRM (Error 54 via Steamless).
-  - `Auto-update check from GitHub repo` (**off by default**) and dismissible top-right update toast notification.
-  - **In-App Feedback & Bug Reports**: Built-in Feedback dialog supporting a configurable Cloudflare Worker proxy ([docs/feedback-worker](docs/feedback-worker/README.md)) so users can submit GitHub Issues without a GitHub account or embedding tokens in the exe.
-  - Dedicated **Credits** section in Settings.
+| Feature Area | Highlights in v1.5.0 |
+| --- | --- |
+| **Game Search & Sort** | Debounced lag-free search, **Relevance / Top / Newest / Random** (`RandomNumberGenerator` offset catalog sampling), local catalog + Steam Store / SteamDB / `steamtools.site` sources |
+| **25 Curated Categories** | Genre cards with preview banners & descriptions, **Load More** pagination, plus strict descriptor-verified 18+ NSFW categories (gated & off by default) |
+| **Media & Trailers** | Inline HLS/MP4 trailers (`Edge WebView2` + `hls.js`), large lightbox viewer, synchronized thumbnail slider, smooth side-scrolling |
+| **Lua & Manifest Staging** | **Built-in Primary** engine (`LuaScriptParser` + `Documents\STLoader\lua-scripts` + `depotcache`) with timestamped backups, live processing logs, clean **Unload**, and optional **SteamTools Fallback** toggle |
+| **Cloud Save & Achievement Backup** | Guided 3-step backup/restore for `userdata` saves & `appcache\stats` achievement binaries; defaults to `Documents\STLoader\cloud-saves\` and mirrors stats to `achievements\`, plus OneDrive/Google Drive/Dropbox/rclone support |
+| **Low-RAM Viewport Virtualization** | Software-rendered WPF shell (`~150 MB` working set / `< 85 MB` private idle RAM), 180px decoded posters, off-screen skeleton unloading |
+| **Overhauled Settings & Themes** | 2-pane Settings (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`) hiding extra toolbar chrome while open; System/Dark (`#0D0D0D`)/Light (`#F4F7FB`) palettes + dark DWM title bars + 4 subtle 12fps backgrounds (`Waves`, `Aurora`, `Mesh`, `Static`) with live previews & reduced-motion support |
+| **Enhanced Steam Repair** | Per-check severity (`[OK]`, `[WARN]`, `[CRIT]`), **Dry-Run Preview**, **Safe-Fix Issues**, missing manifest repair (including Steamworks shared redist detection), absent depot content check, corrupt VDF syntax check, `steam.cfg` cleanup, Steam cache flush, loader repair, Defender exclusion, and Error 54 DRM unpack |
+| **Diagnostics & Feedback** | Automatic sanitized crash reports in `crashlogs\` with `CrashReportDialog` redirect actions, exponential-backoff offline-queued feedback client, accessible external links in Credits |
+
+## Requirements
+
+- **OS**: Windows 10 or Windows 11 (64-bit)
+- **Standalone EXE**: Self-contained (`.NET 8` bundled inside `STLoader.exe`); Microsoft Edge WebView2 Runtime is recommended for inline video trailers (checked on first run with official download links).
+- **Building from Source**: [.NET 8+ SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
 
 ## Keyboard & Mouse Controls
 
-- `/` or `Ctrl+F`: Focus search and select text
-- `Enter` (in search): Skip pause delay and search immediately (or open selected game)
-- `Arrow keys`: Navigate the 2:3 poster grid (and left/right in expanded media viewer)
-- `Mouse Back / Forward (XButton1 / XButton2)`: Navigate Previous/Next media or back out of panels
-- `Mouse Wheel / Horizontal Tilt`: Side-scroll the media thumbnail strip and step media
-- `Esc`: Close expanded media, confirm panel, cloud sync bar, or sub-views
+- `/` or `Ctrl+F`: Focus search box
+- `Enter`: Search immediately or confirm selected game
+- `Arrow keys`: Navigate the poster grid or lightbox media
+- `Mouse Button 4 / 5` (`XButton1` / `XButton2`): History Back / Forward across pages (or Prev/Next in media viewer; automatically ignored inside text inputs)
+- `Mouse Wheel / Tilt`: Smooth horizontal scroll on the media strip
+- `Esc`: Close expanded media viewer or confirm panel
 
 ## Build from Source
 
-Prerequisites: Windows 10/11 x64 and [.NET 8+ SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
-
 ```powershell
-# Run from source
+# Run application
 dotnet run --project src\STLoader
 
-# Run unit tests
+# Run automated xUnit test suite
 dotnet test STLoader.sln -c Release
 
-# Publish standalone single-file executable
-dotnet publish src\STLoader -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+# Publish standalone self-contained single-file executable
+dotnet publish src\STLoader\STLoader.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish_out
 ```
 
-## Where Files Land
+## Troubleshooting
 
-- **Lua scripts**: `<SteamPath>\config\stplug-in\<AppID>.lua`
-- **Depot manifests**: `<SteamPath>\depotcache\<DepotID>_<ManifestID>.manifest`
-- **Overwrite & unload backups**: `backups\YYYYMMDD-HHMMSS\`
-- **Caches & history**: `cache\catalog.json`, `cache\history.json`, `cache\search\`, `cache\metadata\`, `cache\posters\`, `cache\artifacts\`
-- **Cloud backups**: `<CloudSyncFolder>\STLoader-CloudBackups\<AppID>\save-ach-<AppID>-<timestamp>.zip`
-- **Plaintext logs**: `logs\stloader-YYYYMMDD.log`
+- **Missing Prerequisites / WebView2 Trailers**: Use `Check Prerequisites` in **Settings -> General** to verify `.NET 8`, Steam, and `Edge WebView2`.
+- **Feedback Endpoint Returns HTTP 500**: Check exact server message surfaced in the Feedback dialog (for custom proxies, verify `GITHUB_TOKEN` secret is deployed via `wrangler secret put GITHUB_TOKEN`). Failed submissions queue automatically in `feedback-queue.json` and **Open GitHub Issues** remains available directly.
+- **Steam Library / Manifest Issues**: Run **Dry Run Preview** then **Safe Fix Issues** under **Settings -> Repair**, or inspect logs under `%USERPROFILE%\Documents\STLoader\logs\` and `crashlogs\`.
+- **Script Staging Architecture**: See [INJECTOR_DESIGN.md](INJECTOR_DESIGN.md) for the technical breakdown of Built-in Primary staging vs external SteamTools compatibility fallback.

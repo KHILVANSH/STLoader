@@ -1450,8 +1450,14 @@
                         <StackPanel Visibility="{Binding IsSettingsInjection, Converter={StaticResource BoolToVis}}">
                             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="INJECTOR STATUS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6"/>
-                                    <TextBlock Text="{Binding SteamToolsLoaderStatus}" FontSize="12" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="INJECTION ENGINE &amp; FALLBACK" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding SteamToolsLoaderStatus}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Use external SteamTools (config\stplug-in + hid.dll) as compatibility fallback instead of Built-in Primary staging"
+                                              IsChecked="{Binding UseSteamToolsFallback, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextSecondary}"
+                                              Margin="0,0,0,6"/>
+                                    <TextBlock Text="Built-in Primary stages Lua scripts to Documents\STLoader\lua-scripts\ and depot manifests cleanly with full unload support. See INJECTOR_DESIGN.md for architecture notes."
+                                               FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
@@ -1650,10 +1656,43 @@
 
                             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
                                 <StackPanel>
-                                    <TextBlock Text="CREDITS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                                    <TextBlock Text="STLoader — Open Source Portable SteamTools Utility (github.com/KHILVANSH/STLoader)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="CREDITS &amp; LINKS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="STLoader — Open Source Portable Steam Library Tool (github.com/KHILVANSH/STLoader)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                     <TextBlock Text="Ecosystem &amp; Metadata Sources: Steam Store API, SteamDB, SteamTools (steamtools.net / steamtools.site), ManifestHub, SkyAPI, and SushiTools." FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                    <TextBlock Text="Libraries &amp; Runtimes: .NET 8 WPF, Microsoft Edge WebView2, hls.js (MIT License), and xUnit." FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock Text="Libraries &amp; Runtimes: .NET 8 WPF, Microsoft Edge WebView2, hls.js (MIT License), and xUnit." FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Open GitHub Repository"
+                                                Style="{StaticResource PrimaryAccentButton}"
+                                                Padding="12,5"
+                                                FontSize="11.5"
+                                                Margin="0,0,8,4"
+                                                IsTabStop="True"
+                                                AutomationProperties.Name="Open STLoader GitHub Repository"
+                                                AutomationProperties.HelpText="Opens https://github.com/KHILVANSH/STLoader in your default web browser"
+                                                Tag="https://github.com/KHILVANSH/STLoader"
+                                                Click="OpenCreditLink_Click"/>
+                                        <Button Content="Releases Page"
+                                                Style="{StaticResource ToolButton}"
+                                                Padding="10,5"
+                                                FontSize="11.5"
+                                                Margin="0,0,8,4"
+                                                IsTabStop="True"
+                                                AutomationProperties.Name="Open STLoader GitHub Releases"
+                                                AutomationProperties.HelpText="Opens the latest STLoader releases in your default web browser"
+                                                Tag="https://github.com/KHILVANSH/STLoader/releases/latest"
+                                                Click="OpenCreditLink_Click"/>
+                                        <Button Content="Report Bug / Issues"
+                                                Style="{StaticResource ToolButton}"
+                                                Padding="10,5"
+                                                FontSize="11.5"
+                                                Margin="0,0,8,4"
+                                                IsTabStop="True"
+                                                AutomationProperties.Name="Open STLoader GitHub Issues"
+                                                AutomationProperties.HelpText="Opens STLoader GitHub Issues in your default web browser"
+                                                Tag="https://github.com/KHILVANSH/STLoader/issues"
+                                                Click="OpenCreditLink_Click"/>
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

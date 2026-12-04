@@ -19,7 +19,7 @@ public sealed partial class ArtifactService
     private readonly AppLogger _logger;
     private readonly string _downloadRoot;
 
-    [GeneratedRegex(@"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""']\s*\)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""'](?:\s*,\s*\d+)?\s*\)", RegexOptions.IgnoreCase)]
     private static partial Regex SetManifestIdRegex();
 
     [GeneratedRegex(@"href=[""'](https?://[^""']+)[""']", RegexOptions.IgnoreCase)]

@@ -158,6 +158,7 @@ public sealed class STLoaderTests : IDisposable
         var config = new AppConfig
         {
             SteamPath = steamDir,
+            InjectionMode = InjectionEngineMode.SteamToolsFallback,
             MaxRetries = 0,
             RetryBaseDelayMs = 50
         };
@@ -1055,6 +1056,80 @@ public sealed class STLoaderTests : IDisposable
         t.Start();
         t.Join();
         Assert.Null(threadEx);
+    }
+
+    [Fact]
+    public async Task BuiltInEngine_ParsesLuaStagesWithoutStPluginUnloadsCleanlyAndSupportsFallbackToggle()
+    {
+        var luaText = """
+            addappid(1091500)
+            addappid(1091501, 1, "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")
+            setManifestid(1091501, "9876543210", 12345)
+            """;
+
+        var parsed = LuaScriptParser.Parse(luaText);
+        Assert.Equal(2, parsed.Apps.Count);
+        Assert.Equal("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899", parsed.Apps[1].DecryptionKeyHex);
+        Assert.Single(parsed.Manifests);
+        Assert.Equal(1091501, parsed.Manifests[0].DepotId);
+        Assert.Equal("9876543210", parsed.Manifests[0].ManifestId);
+
+        var steamDir = Path.Combine(_tempDir, "SteamP6");
+        var docsLuaDir = Path.Combine(_tempDir, "DocsLua");
+        var depotDir = Path.Combine(steamDir, "depotcache");
+        var pluginDir = Path.Combine(steamDir, "config", "stplug-in");
+        Directory.CreateDirectory(depotDir);
+
+        var config = new AppConfig
+        {
+            SteamPath = steamDir,
+            InjectionMode = InjectionEngineMode.BuiltInPrimary,
+            SourceUrls = new SourceUrlConfig
+            {
+                ManifestHubRawBase = "https://raw.example.invalid/{appId}/",
+                ArtifactZips = []
+            }
+        };
+
+        var handler = new StubHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.EndsWith("1091500.lua"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(luaText) };
+            if (url.EndsWith("1091501_9876543210.manifest"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([0xD0, 0x17, 0xF6, 0x71, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs"));
+        var cacheDir = Path.Combine(_tempDir, "cache");
+        var cache = new CacheService(cacheDir);
+        using var http = new ResilientHttpClient(config, logger, handler);
+        var artifacts = new ArtifactService(config, cache, http, logger, docsLuaDir);
+        var backups = new BackupService(Path.Combine(_tempDir, "backups"), logger);
+        var installer = new SteamInstallerService(config, artifacts, backups, logger, cacheDir, docsLuaDir);
+
+        // 1. Primary Built-in mode MUST stage Lua inside docsLuaDir + manifest in depotcache without touching config\stplug-in.
+        var resPrimary = await installer.InstallAsync(new GameResult { AppId = 1091500, Title = "Cyberpunk 2077" },
+            new Progress<InstallStepProgress>(_ => { }));
+        Assert.True(resPrimary.Succeeded);
+        Assert.True(File.Exists(Path.Combine(docsLuaDir, "1091500.lua")));
+        Assert.False(Directory.Exists(pluginDir));
+        Assert.True(File.Exists(Path.Combine(depotDir, "1091501_9876543210.manifest")));
+
+        // 2. Unload removes both Lua & unshared manifest cleanly.
+        var unloadPrimary = await installer.UnloadAsync(new GameResult { AppId = 1091500, Title = "Cyberpunk 2077" },
+            new Progress<InstallStepProgress>(_ => { }));
+        Assert.True(unloadPrimary.Succeeded);
+        Assert.False(File.Exists(Path.Combine(docsLuaDir, "1091500.lua")));
+        Assert.False(File.Exists(Path.Combine(depotDir, "1091501_9876543210.manifest")));
+
+        // 3. Fallback toggle switches target to config\stplug-in\1091500.lua.
+        config.InjectionMode = InjectionEngineMode.SteamToolsFallback;
+        var resFallback = await installer.InstallAsync(new GameResult { AppId = 1091500, Title = "Cyberpunk 2077" },
+            new Progress<InstallStepProgress>(_ => { }));
+        Assert.True(resFallback.Succeeded);
+        Assert.True(File.Exists(Path.Combine(pluginDir, "1091500.lua")));
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

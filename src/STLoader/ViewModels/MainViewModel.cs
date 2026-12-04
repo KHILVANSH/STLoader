@@ -165,7 +165,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _posters = new PosterService(_config, _cache, _http);
         _history = new HistoryService(cacheDir);
         _backups = new BackupService(backupDir, _logger);
-        _installer = new SteamInstallerService(_config, _artifacts, _backups, _logger, cacheDir);
+        _installer = new SteamInstallerService(_config, _artifacts, _backups, _logger, cacheDir, downloadDir);
         _cloudSync = new CloudSaveService(_config, _backups, _logger);
         _updater = new UpdateService(_config, _http, _logger);
         _repair = new SteamRepairService(_config, _http, _backups, _logger, downloadDir);
@@ -332,9 +332,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string SteamPathDisplay => _config.SteamPath;
-    public string SteamToolsLoaderStatus => ConfigService.IsSteamToolsLoaderPresent(_config.SteamPath)
-        ? "SteamTools detected (config\\stplug-in)"
-        : "SteamTools loader not detected (files will still be staged)";
+    public string SteamToolsLoaderStatus => _config.InjectionMode == InjectionEngineMode.SteamToolsFallback
+        ? (ConfigService.IsSteamToolsLoaderPresent(_config.SteamPath)
+            ? "Fallback Mode: External SteamTools (config\\stplug-in + hid.dll detected)"
+            : "Fallback Mode Active: SteamTools selected (hid.dll not detected in Steam root)")
+        : "Primary Mode: Built-in STLoader Lua & Manifest Engine (no external extension required)";
+
+    public bool UseSteamToolsFallback
+    {
+        get => _config.InjectionMode == InjectionEngineMode.SteamToolsFallback;
+        set
+        {
+            var nextMode = value ? InjectionEngineMode.SteamToolsFallback : InjectionEngineMode.BuiltInPrimary;
+            if (_config.InjectionMode != nextMode)
+            {
+                _config.InjectionMode = nextMode;
+                _configService.Save(_config);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SteamToolsLoaderStatus));
+            }
+        }
+    }
 
     public string ConfigPathDisplay => _config.ConfigFilePath;
     public string LogPathDisplay => _logger.CurrentLogFilePath;

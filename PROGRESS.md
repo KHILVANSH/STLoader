@@ -37,6 +37,14 @@
 - Added detection for **Absent Depot Content** (`appmanifest_*.acf`), **Corrupt Steam Configs (VDF)** syntax, and **Orphaned Library Manifests**.
 - Added **Dry Run Preview** (`dryRun: true`) and **Safe Fix Issues** (`bootStrapperInhibitAll` cleanup + Lua/manifest repair).
 
-## Pause Point Before P6
-- P0 through P5 are complete and verified.
-- Ready for user model switch before starting **P6 — Own Injector**, **P7 — Credits Redirect**, and **P8 — Docs & Release**.
+## Completed: P6 — Own Injector Architecture & Built-In Staging Engine
+- Added `INJECTOR_DESIGN.md` comparing File-Drop/Native Config Staging, Launcher Wrappers, DLL Proxying, GreenLuma, CreamAPI, and Goldberg.
+- Added `LuaScriptParser.cs` and `InjectionEngineMode` (`BuiltInPrimary` default vs `SteamToolsFallback` toggle in **Settings -> Injection**).
+- Stages `.lua` scripts inside `%USERPROFILE%\Documents\STLoader\lua-scripts\` and manifests in `depotcache` without requiring `config\stplug-in` unless fallback is toggled on; `UnloadAsync` cleanly cleans both primary and fallback paths while preserving shared manifests.
+- **Explicit Boundary / Deviation**: Live `steam.exe` memory hooking / proprietary DRM bypass was intentionally omitted (`BuiltInPrimary` handles clean file/manifest/VDF config staging only; unowned app unlocking relies on account ownership or optional external fallback).
+
+## Completed: P7 — Accessible Credits Redirect
+- Added keyboard-focusable, `AutomationProperties`-labelled external link buttons (`Open GitHub Repository`, `Releases Page`, `Report Bug / Issues`) in **Settings -> About & Feedback**.
+
+## Completed: P8 — Docs & Release
+- Updated `README.md` with feature matrix, Documents tree layout, requirements, build steps, controls, and troubleshooting; created `CHANGELOG.md`; bumped `STLoader.csproj` to `v1.5.0`.

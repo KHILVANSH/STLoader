@@ -22,19 +22,34 @@ public sealed class SteamInstallerService
     private readonly BackupService _backups;
     private readonly AppLogger _logger;
     private readonly string _cacheRoot;
+    private readonly string _luaScriptsDir;
 
     public SteamInstallerService(
         AppConfig config,
         ArtifactService artifacts,
         BackupService backups,
         AppLogger logger,
-        string cacheRoot)
+        string cacheRoot,
+        string? luaScriptsDir = null)
     {
         _config = config;
         _artifacts = artifacts;
         _backups = backups;
         _logger = logger;
         _cacheRoot = cacheRoot;
+        if (!string.IsNullOrWhiteSpace(luaScriptsDir))
+        {
+            _luaScriptsDir = Path.GetFullPath(luaScriptsDir);
+        }
+        else if (!string.IsNullOrWhiteSpace(config.ConfigFilePath))
+        {
+            _luaScriptsDir = ConfigService.ResolveWorkspacePath(config, config.DownloadDir);
+        }
+        else
+        {
+            var baseDir = Path.GetDirectoryName(Path.GetFullPath(cacheRoot)) ?? Path.GetFullPath(cacheRoot);
+            _luaScriptsDir = Path.Combine(baseDir, config.DownloadDir);
+        }
     }
 
     public async Task<InstallResult> InstallAsync(
@@ -69,9 +84,15 @@ public sealed class SteamInstallerService
             if (string.IsNullOrWhiteSpace(steamRoot))
                 throw new InvalidOperationException("Steam path is not configured.");
 
-            Directory.CreateDirectory(stPluginDir);
+            var useSteamToolsFallback = _config.InjectionMode == InjectionEngineMode.SteamToolsFallback;
+            var primaryLuaTargetDir = useSteamToolsFallback ? stPluginDir : _luaScriptsDir;
+
+            Directory.CreateDirectory(_luaScriptsDir);
+            if (useSteamToolsFallback)
+                Directory.CreateDirectory(stPluginDir);
             Directory.CreateDirectory(depotCacheDir);
-            EmitLog($"Target Lua dir: {stPluginDir}");
+            EmitLog($"Injection mode: {(_config.InjectionMode == InjectionEngineMode.SteamToolsFallback ? "SteamTools Fallback (stplug-in)" : "Built-in Primary (Documents lua-scripts + depotcache)")}");
+            EmitLog($"Target Lua dir: {primaryLuaTargetDir}");
             EmitLog($"Target Manifest dir: {depotCacheDir}");
 
             stepProgress.Report(new InstallStepProgress
@@ -79,7 +100,7 @@ public sealed class SteamInstallerService
                 StepIndex = 0,
                 Name = "Resolve Steam directories",
                 Status = StepStatus.Succeeded,
-                Detail = $"{stPluginDir} | {depotCacheDir}"
+                Detail = $"{primaryLuaTargetDir} | {depotCacheDir}"
             });
 
             // Step 2: Download matching .lua and .manifest files
@@ -187,7 +208,14 @@ public sealed class SteamInstallerService
             });
 
             var candidateSessionDir = _backups.CreateSessionDirectoryPath();
-            var targets = MapTargets(bundle.Files, game.AppId, steamRoot, stPluginDir, depotCacheDir);
+            var targets = MapTargets(bundle.Files, game.AppId, steamRoot, primaryLuaTargetDir, depotCacheDir);
+
+            // Parse Lua directives cleanly for structured logging.
+            foreach (var luaFile in bundle.Files.Where(f => f.Kind == ArtifactKind.Lua))
+            {
+                var parsedLua = LuaScriptParser.Parse(Encoding.UTF8.GetString(luaFile.Content));
+                EmitLog($"Parsed {luaFile.FileName}: {parsedLua.Apps.Count} addappid entry(s), {parsedLua.Manifests.Count} manifest ref(s).");
+            }
 
             foreach (var (file, targetPath, backupSubFolder) in targets)
             {
@@ -331,7 +359,12 @@ public sealed class SteamInstallerService
         var stPluginDir = ConfigService.GetStPluginDir(steamRoot);
         var depotCacheDir = ConfigService.GetDepotCacheDir(steamRoot);
         var configDepotCacheDir = Path.Combine(steamRoot, "config", "depotcache");
-        var luaPath = Path.Combine(stPluginDir, $"{game.AppId}.lua");
+        var luaPluginPath = Path.Combine(stPluginDir, $"{game.AppId}.lua");
+        var luaBuiltinPath = Path.Combine(_luaScriptsDir, $"{game.AppId}.lua");
+        var activeLuaPaths = new[] { luaPluginPath, luaBuiltinPath }
+            .Where(File.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var backedUpFiles = new List<string>();
         var removedFiles = new List<string>();
         string? backupSessionDir = null;
@@ -342,35 +375,42 @@ public sealed class SteamInstallerService
             stepProgress.Report(new InstallStepProgress
             {
                 StepIndex = 0,
-                Name = "Locate SteamTools files",
+                Name = "Locate staged scripts",
                 Status = StepStatus.Running,
-                Detail = luaPath
+                Detail = activeLuaPaths.FirstOrDefault() ?? luaBuiltinPath
             });
 
-            if (!File.Exists(luaPath))
+            if (activeLuaPaths.Count == 0)
             {
-                EmitLog($"Not found: {luaPath}");
+                EmitLog($"Not found in {stPluginDir} or {_luaScriptsDir}");
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 0,
-                    Name = "Locate SteamTools files",
+                    Name = "Locate staged scripts",
                     Status = StepStatus.Failed,
-                    Detail = $"Not found: {luaPath}"
+                    Detail = $"Not found: AppID {game.AppId}.lua"
                 });
-                return FailResult(game, $"AppID {game.AppId} is not currently loaded in stplug-in.", steamRoot);
+                return FailResult(game, $"AppID {game.AppId} is not currently loaded.", steamRoot);
             }
 
-            var luaText = await File.ReadAllTextAsync(luaPath, ct).ConfigureAwait(false);
-            var candidateManifests = ParseManifestFilenames(luaText);
-            EmitLog($"Found {luaPath} referencing {candidateManifests.Count} manifest(s).");
-
-            // Preserve manifests still referenced by any other loaded .lua file (e.g. shared redistributables).
-            var sharedManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (Directory.Exists(stPluginDir))
+            var candidateManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var lp in activeLuaPaths)
             {
-                foreach (var otherLua in Directory.GetFiles(stPluginDir, "*.lua"))
+                var luaText = await File.ReadAllTextAsync(lp, ct).ConfigureAwait(false);
+                foreach (var mf in ParseManifestFilenames(luaText))
+                    candidateManifests.Add(mf);
+            }
+            EmitLog($"Found {activeLuaPaths.Count} staged Lua file(s) referencing {candidateManifests.Count} manifest(s).");
+
+            // Preserve manifests still referenced by any other loaded .lua file in either stplug-in or built-in lua-scripts.
+            var sharedManifests = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var activeFullPaths = activeLuaPaths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var luaDir in new[] { stPluginDir, _luaScriptsDir }.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(luaDir)) continue;
+                foreach (var otherLua in Directory.GetFiles(luaDir, "*.lua"))
                 {
-                    if (Path.GetFullPath(otherLua).Equals(Path.GetFullPath(luaPath), StringComparison.OrdinalIgnoreCase))
+                    if (activeFullPaths.Contains(Path.GetFullPath(otherLua)))
                         continue;
 
                     var otherText = File.ReadAllText(otherLua);
@@ -382,9 +422,9 @@ public sealed class SteamInstallerService
             stepProgress.Report(new InstallStepProgress
             {
                 StepIndex = 0,
-                Name = "Locate SteamTools files",
+                Name = "Locate staged scripts",
                 Status = StepStatus.Succeeded,
-                Detail = $"Found {Path.GetFileName(luaPath)} ({candidateManifests.Count} manifest ref(s))"
+                Detail = $"Found {activeLuaPaths.Count} Lua script(s) ({candidateManifests.Count} manifest ref(s))"
             });
 
             stepProgress.Report(new InstallStepProgress
@@ -396,12 +436,15 @@ public sealed class SteamInstallerService
             });
 
             var sessionDir = _backups.CreateSessionDirectoryPath();
-            var luaBackup = _backups.BackupIfExists(luaPath, sessionDir, "stplug-in");
-            if (luaBackup is not null)
+            foreach (var lp in activeLuaPaths)
             {
-                backupSessionDir = sessionDir;
-                backedUpFiles.Add(luaBackup);
-                EmitLog($"Backed up {luaPath} -> {luaBackup}");
+                var luaBackup = _backups.BackupIfExists(lp, sessionDir, "lua-scripts");
+                if (luaBackup is not null)
+                {
+                    backupSessionDir = sessionDir;
+                    backedUpFiles.Add(luaBackup);
+                    EmitLog($"Backed up {lp} -> {luaBackup}");
+                }
             }
 
             var manifestsToDelete = new List<string>();
@@ -445,10 +488,13 @@ public sealed class SteamInstallerService
                 Detail = "Removing .lua and unshared manifests..."
             });
 
-            File.Delete(luaPath);
-            removedFiles.Add(luaPath);
-            EmitLog($"Removed {luaPath}");
-            _logger.Info("UNLOAD", $"Removed {luaPath}");
+            foreach (var lp in activeLuaPaths)
+            {
+                File.Delete(lp);
+                removedFiles.Add(lp);
+                EmitLog($"Removed {lp}");
+                _logger.Info("UNLOAD", $"Removed {lp}");
+            }
 
             foreach (var mfPath in manifestsToDelete)
             {
@@ -496,15 +542,12 @@ public sealed class SteamInstallerService
         }
     }
 
-    private static List<string> ParseManifestFilenames(string luaText)
-    {
-        var list = new List<string>();
-        foreach (Match m in Regex.Matches(luaText, @"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""']\s*\)", RegexOptions.IgnoreCase))
-        {
-            list.Add($"{m.Groups[1].Value}_{m.Groups[2].Value}.manifest");
-        }
-        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    }
+    private static List<string> ParseManifestFilenames(string luaText) =>
+        LuaScriptParser.Parse(luaText)
+            .Manifests
+            .Select(m => $"{m.DepotId}_{m.ManifestId}.manifest")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     private void RemoveFromInstalledIndex(int appId)
     {

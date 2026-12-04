@@ -610,6 +610,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OpenCreditLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string url && !string.IsNullOrWhiteSpace(url))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch
+            {
+                _vm.StatusMessage = $"Open in browser: {url}";
+            }
+        }
+    }
+
     private async void PlayTrailer_Click(object sender, RoutedEventArgs e)
     {
         var active = _vm.ConfirmGame?.ActiveMediaItem;

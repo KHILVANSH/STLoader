@@ -484,42 +484,46 @@ public sealed partial class SearchService
     public List<GameResult> GetLoadedSteamApps()
     {
         var stPluginDir = ConfigService.GetStPluginDir(_config.SteamPath);
-        if (!System.IO.Directory.Exists(stPluginDir))
-            return [];
+        var builtinLuaDir = ConfigService.ResolveWorkspacePath(_config, _config.DownloadDir);
+        var byAppId = new Dictionary<int, GameResult>();
 
-        var results = new List<GameResult>();
-        foreach (var file in System.IO.Directory.GetFiles(stPluginDir, "*.lua"))
+        foreach (var (dir, sourceTag) in new[] { (builtinLuaDir, "built-in"), (stPluginDir, "stplug-in") })
         {
-            var stem = System.IO.Path.GetFileNameWithoutExtension(file);
-            if (!int.TryParse(stem, out var appId) || appId <= 0)
-                continue;
+            if (!System.IO.Directory.Exists(dir)) continue;
 
-            var catalogMatch = _cache.TryFindInCatalog(appId);
-            var item = catalogMatch is not null
-                ? new GameResult
-                {
-                    AppId = catalogMatch.AppId,
-                    Title = catalogMatch.Title,
-                    NormalizedTitle = catalogMatch.NormalizedTitle,
-                    PosterUrl = catalogMatch.PosterUrl,
-                    FallbackPosterUrl = catalogMatch.FallbackPosterUrl,
-                    HeaderImageUrl = catalogMatch.HeaderImageUrl,
-                    StoreTinyImageUrl = catalogMatch.StoreTinyImageUrl,
-                    HasLua = true,
-                    HasManifest = catalogMatch.HasManifest,
-                    IsInstalledInSteam = true,
-                    IsNsfw = catalogMatch.IsNsfw,
-                    Sources = ["stplug-in", .. catalogMatch.Sources],
-                    CachedAtUtc = new DateTimeOffset(System.IO.File.GetLastWriteTimeUtc(file), TimeSpan.Zero)
-                }
-                : CreateGameResult(appId, $"AppID {appId}", "stplug-in");
+            foreach (var file in System.IO.Directory.GetFiles(dir, "*.lua"))
+            {
+                var stem = System.IO.Path.GetFileNameWithoutExtension(file);
+                if (!int.TryParse(stem, out var appId) || appId <= 0 || byAppId.ContainsKey(appId))
+                    continue;
 
-            item.HasLua = true;
-            item.IsInstalledInSteam = true;
-            results.Add(item);
+                var catalogMatch = _cache.TryFindInCatalog(appId);
+                var item = catalogMatch is not null
+                    ? new GameResult
+                    {
+                        AppId = catalogMatch.AppId,
+                        Title = catalogMatch.Title,
+                        NormalizedTitle = catalogMatch.NormalizedTitle,
+                        PosterUrl = catalogMatch.PosterUrl,
+                        FallbackPosterUrl = catalogMatch.FallbackPosterUrl,
+                        HeaderImageUrl = catalogMatch.HeaderImageUrl,
+                        StoreTinyImageUrl = catalogMatch.StoreTinyImageUrl,
+                        HasLua = true,
+                        HasManifest = catalogMatch.HasManifest,
+                        IsInstalledInSteam = true,
+                        IsNsfw = catalogMatch.IsNsfw,
+                        Sources = [sourceTag, .. catalogMatch.Sources],
+                        CachedAtUtc = new DateTimeOffset(System.IO.File.GetLastWriteTimeUtc(file), TimeSpan.Zero)
+                    }
+                    : CreateGameResult(appId, $"AppID {appId}", sourceTag);
+
+                item.HasLua = true;
+                item.IsInstalledInSteam = true;
+                byAppId[appId] = item;
+            }
         }
 
-        return results.OrderByDescending(r => r.CachedAtUtc).ToList();
+        return byAppId.Values.OrderByDescending(r => r.CachedAtUtc).ToList();
     }
 
     public List<GameResult> SortResults(IEnumerable<GameResult> items, SortMode sortMode)
@@ -870,7 +874,7 @@ public sealed partial class SearchService
     {
         foreach (var r in results)
         {
-            r.IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, r.AppId);
+            r.IsInstalledInSteam = ConfigService.IsAppInstalledInSteam(_config.SteamPath, r.AppId, _config);
         }
     }
 
