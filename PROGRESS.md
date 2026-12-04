@@ -53,3 +53,9 @@
 - **Startup Crash Fix**: Fixed `InvalidOperationException` on read-only `MainViewModel.IsSettingsGeneral..IsSettingsAbout` (`TwoWay` bindings) + assembly-qualified pack URI on `MainWindow.xaml` `Icon`.
 - **Silent Updater**: Added `UpdateService.SyncConfigFilesAsync` (no-restart config/source sync) and `UpdateService.ApplySilentUpdateAsync` (file-only `STLoader-patch.zip` when unpacked `STLoader.dll` exists; silent PE-validated `STLoader.exe` background swap when single-file), wired to `Update App Now` & `Sync Config Files` buttons in Settings & Toast (no browser popups or installers).
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed** (including live STA `MainWindow.Show()` + Dark/Light layout + TwoWay binding test, `SyncConfigFilesAsync`, and `ApplySilentUpdateAsync` file-patch & single-file tests).
+
+## Completed: Process Shutdown & WebView2 Cleanup Hardening
+- Hardened [App.xaml.cs](src/STLoader/App.xaml.cs) startup/exit lifecycle (`OnExit` cleanup, explicit shutdown if startup aborts before `MainWindow` is visible, `Environment.Exit` only inside main executable entry process).
+- Updated [MainWindow.xaml.cs](src/STLoader/Views/MainWindow.xaml.cs) with `ForceCleanupBeforeExit()` to stop ambient `Storyboard` animations, remove `HwndSource` hooks, dispose `TrailerWebView` and `ExpandedTrailerWebView` (closing child `msedgewebview2.exe` processes), cancel mid-init `WebView2` tasks, detach handlers, and trigger explicit `Application.Current.Shutdown(0)` when closing main window.
+- Made `MainViewModel.Dispose()` idempotent with shared `_lifetimeCts` cancellation.
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed**; live `publish\STLoader.exe` close verification via `WM_CLOSE` -> `EXITED_CLEANLY=True`, `REMAINING_STLOADER=0`.

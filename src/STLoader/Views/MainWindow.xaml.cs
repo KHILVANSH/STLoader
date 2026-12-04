@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private readonly MainViewModel _vm;
     private bool _compactWebViewReady;
     private bool _expandedWebViewReady;
+    private bool _isClosed;
+    private HwndSource? _hwndSource;
     private string? _cachedHlsScript;
     private double _targetStripOffset;
     private bool _isSmoothScrolling;
@@ -49,7 +51,10 @@ public partial class MainWindow : Window
         {
             SearchBox.Focus();
             if (PresentationSource.FromVisual(this) is HwndSource src)
+            {
+                _hwndSource = src;
                 src.AddHook(WndProc);
+            }
 
             var sv = FindVisualChild<ScrollViewer>(ResultsList);
             if (sv is not null)
@@ -64,11 +69,40 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
-            StopSmoothScroll();
-            StopWebViewVideo();
-            _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
-            _vm.Dispose();
+            ForceCleanupBeforeExit();
+            if (Application.Current is not null && ReferenceEquals(Application.Current.MainWindow, this))
+                Application.Current.Shutdown(0);
         };
+    }
+
+    /// <summary>
+    /// Synchronously stops animations/hooks, disposes embedded WebView2 controls (closing their child browser
+    /// processes), and cancels all pending ViewModel background work when closing STLoader.
+    /// </summary>
+    public void ForceCleanupBeforeExit()
+    {
+        if (_isClosed)
+            return;
+
+        _isClosed = true;
+        try { WaveStoryboard?.Stop(); } catch { }
+        try { AuroraStoryboard?.Stop(); } catch { }
+        try { MeshStoryboard?.Stop(); } catch { }
+        StopSmoothScroll();
+
+        if (_hwndSource is not null)
+        {
+            try { _hwndSource.RemoveHook(WndProc); } catch { }
+            _hwndSource = null;
+        }
+
+        _vm.IsTrailerPlaying = false;
+        DisposeWebView(TrailerWebView, ref _compactWebViewReady);
+        DisposeWebView(ExpandedTrailerWebView, ref _expandedWebViewReady);
+
+        _vm.ProcessingLogs.CollectionChanged -= ProcessingLogs_CollectionChanged;
+        _vm.NsfwPromptRequested -= OnNsfwPromptRequested;
+        _vm.Dispose();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -649,13 +683,21 @@ public partial class MainWindow : Window
                     "STLoader", "WebView2");
                 Directory.CreateDirectory(userData);
                 var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userData);
+                if (_isClosed) return;
                 await targetView.EnsureCoreWebView2Async(env);
+                if (_isClosed)
+                {
+                    var dummyReady = true;
+                    DisposeWebView(targetView, ref dummyReady);
+                    return;
+                }
                 targetView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 targetView.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 if (isExpanded) _expandedWebViewReady = true;
                 else _compactWebViewReady = true;
             }
 
+            if (_isClosed) return;
             targetView.NavigateToString(BuildHlsPlayerHtml(url));
         }
         catch (Exception ex)
@@ -687,6 +729,30 @@ public partial class MainWindow : Window
         catch
         {
             // Ignore if disposing.
+        }
+    }
+
+    private static void DisposeWebView(Microsoft.Web.WebView2.Wpf.WebView2? view, ref bool readyFlag)
+    {
+        if (view is null) return;
+        var wasReady = readyFlag;
+        readyFlag = false;
+        try
+        {
+            if (wasReady && view.CoreWebView2 is not null)
+                view.CoreWebView2.Stop();
+        }
+        catch
+        {
+            // Ignore errors while tearing down WebView2.
+        }
+        try
+        {
+            view.Dispose();
+        }
+        catch
+        {
+            // Best-effort disposal on window close.
         }
     }
 

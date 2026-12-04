@@ -1190,6 +1190,11 @@ public sealed class STLoaderTests : IDisposable
 
                 ThemeService.ApplyTheme(ThemePreference.Light);
                 disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+
+                win.ForceCleanupBeforeExit();
+                win.ForceCleanupBeforeExit();
+                win.Close();
+                win = null;
             }
             catch (Exception ex)
             {

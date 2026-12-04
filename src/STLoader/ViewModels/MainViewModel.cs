@@ -137,6 +137,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly List<NavigationSnapshot> _navBackStack = [];
     private readonly List<NavigationSnapshot> _navForwardStack = [];
     private bool _isRestoringNavigation;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private bool _disposed;
 
     private sealed record NavigationSnapshot(
         ViewTabMode Tab,
@@ -2288,14 +2290,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _searchCts?.Cancel();
-        _enrichCts?.Cancel();
-        _installCts?.Cancel();
-        _confirmMetaCts?.Cancel();
-        _searchCts?.Dispose();
-        _enrichCts?.Dispose();
-        _installCts?.Dispose();
-        _confirmMetaCts?.Dispose();
-        _http.Dispose();
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try { _lifetimeCts.Cancel(); } catch { }
+        try { _searchCts?.Cancel(); } catch { }
+        try { _enrichCts?.Cancel(); } catch { }
+        try { _installCts?.Cancel(); } catch { }
+        try { _confirmMetaCts?.Cancel(); } catch { }
+        try { _lifetimeCts.Dispose(); } catch { }
+        try { _searchCts?.Dispose(); } catch { }
+        try { _enrichCts?.Dispose(); } catch { }
+        try { _installCts?.Dispose(); } catch { }
+        try { _confirmMetaCts?.Dispose(); } catch { }
+        try { _http.Dispose(); } catch { }
     }
 }

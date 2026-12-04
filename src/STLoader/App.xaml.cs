@@ -49,6 +49,24 @@ public partial class App : Application
         main.Show();
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try
+        {
+            if (MainWindow is MainWindow mw)
+                mw.ForceCleanupBeforeExit();
+        }
+        catch
+        {
+            // Best-effort cleanup on shutdown.
+        }
+
+        base.OnExit(e);
+
+        if (System.Reflection.Assembly.GetEntryAssembly() == typeof(App).Assembly)
+            Environment.Exit(e.ApplicationExitCode);
+    }
+
     private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         if (e.ExceptionObject is Exception ex)
@@ -85,12 +103,13 @@ public partial class App : Application
                 dlg.Owner = MainWindow;
             dlg.ShowDialog();
 
-            if (dlg.ShouldExitApp)
+            if (dlg.ShouldExitApp || MainWindow is null || !MainWindow.IsVisible)
                 Shutdown(1);
         }
         catch
         {
-            // Fallback only if dialog creation itself fails.
+            if (MainWindow is null || !MainWindow.IsVisible)
+                Shutdown(1);
         }
         finally
         {
