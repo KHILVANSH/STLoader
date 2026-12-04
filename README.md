@@ -14,7 +14,7 @@ On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader
 
 ## Feature Matrix
 
-| Feature Area | Highlights in v1.5.1 |
+| Feature Area | Highlights in v1.5.2 |
 | --- | --- |
 | **Game Search & Sort** | Debounced lag-free search, **Relevance / Top / Newest / Random** (`RandomNumberGenerator` offset catalog sampling), local catalog + Steam Store / SteamDB / `steamtools.site` sources |
 | **25 Curated Categories** | Genre cards with preview banners & descriptions, **Load More** pagination, plus strict descriptor-verified 18+ NSFW categories (gated & off by default) |
@@ -22,7 +22,8 @@ On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader
 | **Lua & Manifest Staging** | **Built-in Primary** engine (`LuaScriptParser` + `Documents\STLoader\lua-scripts` + `depotcache`) with timestamped backups, live processing logs, clean **Unload**, and optional **SteamTools Fallback** toggle |
 | **Cloud Save & Achievement Backup** | Guided 3-step backup/restore for `userdata` saves & `appcache\stats` achievement binaries; defaults to `Documents\STLoader\cloud-saves\` and mirrors stats to `achievements\`, plus OneDrive/Google Drive/Dropbox/rclone support |
 | **Low-RAM Viewport Virtualization** | Software-rendered WPF shell (`~150 MB` working set / `< 85 MB` private idle RAM), 180px decoded posters, off-screen skeleton unloading |
-| **Overhauled Settings & Themes** | 2-pane Settings (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`) hiding extra toolbar chrome while open; System/Dark (`#0D0D0D`)/Light (`#F4F7FB`) palettes + dark DWM title bars + 4 subtle 12fps backgrounds (`Waves`, `Aurora`, `Mesh`, `Static`) with live previews & reduced-motion support |
+| **Overhauled Settings & Themes** | 2-pane Settings (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`) hiding extra toolbar chrome while open; System/Dark (`#0D0D0D`)/Light (`#F4F7FB`) palettes + dark DWM title bars + **14 low-CPU animated backgrounds** (Drifting Gradient Mesh, Parallax Starfield, Scanline Sweep, Rain on Glass, Bokeh Dust Motes, Isometric Grid Pulse, Aurora Bands, Topographic Contours, Film Grain + Vignette, Hex Lattice Travel, Ink Bloom, Vinyl Groove Rotation, Layered Waves, Calm Static) with live muted preview tiles, pause on blur/hide, & Windows Reduced Motion support |
+| **Silent In-App Updater & Toast** | Streaming silent self-updates (`Update App Now`) via `STLoader-patch.zip` file-only deltas (unpacked `STLoader-files.zip`) or background PE-validated binary swap (`STLoader.exe`), zero-restart `Sync Config Files`, live download progress bars, and a timed auto-dismiss notification toast with hover-pause |
 | **Enhanced Steam Repair** | Per-check severity (`[OK]`, `[WARN]`, `[CRIT]`), **Dry-Run Preview**, **Safe-Fix Issues**, missing manifest repair (including Steamworks shared redist detection), absent depot content check, corrupt VDF syntax check, `steam.cfg` cleanup, Steam cache flush, loader repair, Defender exclusion, and Error 54 DRM unpack |
 | **Diagnostics & Feedback** | Automatic sanitized crash reports in `crashlogs\` with `CrashReportDialog` redirect actions, exponential-backoff offline-queued feedback client, accessible external links in Credits |
 

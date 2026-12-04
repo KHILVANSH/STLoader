@@ -72,3 +72,4 @@
 - Added `ResilientHttpClient.DownloadToFileAsync` with streaming disk writes, 10-minute transfer timeout (fixing 15s timeout failures on 163 MB `STLoader.exe` downloads), and byte/percent progress reporting.
 - Updated `UpdateService.ApplySilentUpdateAsync` to stream both `STLoader-patch.zip` and `STLoader.exe`, report live `%` / MB progress, preflight directory writeability, and clean staging directories on error.
 - Added timed auto-dismiss countdown progress bar (`UpdateToastRemainingFraction`, `UpdateToastCountdownText`, `TriggerUpdateToast`, `TickUpdateToast`) and live download `ProgressBar` to both **Settings -> Network** and the top-right update toast (pauses timer on mouse hover or active download; stops `DispatcherTimer` when hidden/closed).
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed**; packaged and released `v1.5.2`.

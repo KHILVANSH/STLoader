@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — P4 Expanded Backgrounds & Shutdown Cleanup
+## v1.5.2 (2026-12-04)
 - **14 Token-Driven Background Themes (`AnimatedBackgroundHost` + `BackgroundSceneBuilder`)**: Expanded Appearance backgrounds to include all 12 new themes (`Drifting Gradient Mesh`, `Dim Parallax Starfield`, `Scanline Sweep`, `Rain on Glass`, `Bokeh Dust Motes`, `Isometric Grid Pulse`, `Aurora Bands`, `Topographic Contours`, `Film Grain + Vignette`, `Hex Lattice Travel`, `Ink Bloom`, `Vinyl Groove Rotation`) alongside default `Layered Waves` and zero-motion `Calm Static`, with live muted preview tiles inside **Settings -> Appearance**, automatic pause on blur/minimize/hide, and static mid-frame hold under Windows Reduced Motion.
 - **Clean Shutdown & WebView2 Disposal**: Fixed lingering background processes after exit via `MainWindow.ForceCleanupBeforeExit()`, `App.OnExit` shutdown guards, idempotent `MainViewModel.Dispose()`, and synchronous `WebView2` teardown.
 - **Streaming Updater & Timed Auto-Dismiss Toast**: Switched `UpdateService.ApplySilentUpdateAsync` to streaming disk downloads via `ResilientHttpClient.DownloadToFileAsync` (10-minute transfer timeout, zero 163 MB LOH allocations, live `%` & MB progress bars, write-access preflight check); upgraded the top-right update toast with a shrinking timed go-away countdown bar that pauses on mouse hover or during active downloads and closes automatically at zero.
