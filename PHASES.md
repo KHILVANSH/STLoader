@@ -17,7 +17,7 @@ Create `%USERPROFILE%\Documents\STLoader\` (`cloud-saves`, `achievements`, `lua-
 Organize Settings into sub-areas (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`). Hide search bar, top toolbar tabs, and extra global chrome while Settings is open, with clean Back navigation and sub-area persistence.
 
 ## P4 — Animated Themes
-Add subtle, token-driven animated backgrounds (waves, soft aurora drift, geometric mesh, calm static minimal) in both Dark and Light themes, respecting Windows reduced-motion settings and offering live preview tiles inside Settings -> Appearance.
+Ship all 12 named GPU/transform-composited themes (`Drifting gradient mesh`, `Dim parallax starfield`, `Scanline sweep`, `Rain on glass`, `Bokeh dust motes`, `Isometric grid pulse`, `Aurora bands`, `Topographic contours`, `Film grain + vignette breathing`, `Hex lattice travel`, `Ink bloom`, `Vinyl groove rotation`) plus default `Waves` and zero-motion `Static` in both Dark and Light palettes, `<= 5%` idle CPU (12fps transform/opacity only), pausing on window blur/hide, static frame under reduced motion, and live muted preview tiles inside Settings -> Appearance.
 
 ## P5 — Enhanced Repair Section
 Per-item severity (`Critical`, `Warning`, `Info`), deeper detection (missing manifests, absent depot content, broken shortcuts/paths, corrupt VDF/config, orphaned stplug-in entries), Dry-Run report mode, and Safe-Fix-Only mode.

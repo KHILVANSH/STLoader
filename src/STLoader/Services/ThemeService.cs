@@ -84,6 +84,8 @@ public static class ThemeService
             res["WaveBrush2"] = CreateWaveBrush("#2293C5FD", "#3C38BDF8");
             res["WaveBrush3"] = CreateWaveBrush("#28BAE6FD", "#241E90FF");
             res["WaveBrush4"] = CreateWaveBrush("#140EA5E9", "#282563EB");
+            res["InkBloomBrush"] = CreateRadialBrush("#441E3A8A", "#2C0284C7", "#00F4F7FB");
+            res["VignetteBrush"] = CreateRadialBrush("#00F4F7FB", "#00F4F7FB", "#300F172A");
         }
         else
         {
@@ -108,6 +110,8 @@ public static class ThemeService
             res["WaveBrush2"] = CreateWaveBrush("#18FF0099", "#241E90FF");
             res["WaveBrush3"] = CreateWaveBrush("#1600FF85", "#1C1E90FF");
             res["WaveBrush4"] = CreateWaveBrush("#141E90FF", "#1AFF0099");
+            res["InkBloomBrush"] = CreateRadialBrush("#381E90FF", "#2200FF85", "#000D0D0D");
+            res["VignetteBrush"] = CreateRadialBrush("#00000000", "#10000000", "#66000000");
         }
 
         _currentIsLight = isLight;
@@ -182,6 +186,24 @@ public static class ThemeService
         var c1 = (Color)ColorConverter.ConvertFromString(startHex);
         var c2 = (Color)ColorConverter.ConvertFromString(endHex);
         var brush = new LinearGradientBrush(c1, c2, new Point(0, 0), new Point(1, 0.7));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static RadialGradientBrush CreateRadialBrush(string innerHex, string midHex, string outerHex)
+    {
+        var c1 = (Color)ColorConverter.ConvertFromString(innerHex);
+        var c2 = (Color)ColorConverter.ConvertFromString(midHex);
+        var c3 = (Color)ColorConverter.ConvertFromString(outerHex);
+        var brush = new RadialGradientBrush
+        {
+            GradientStops =
+            [
+                new GradientStop(c1, 0.0),
+                new GradientStop(c2, 0.55),
+                new GradientStop(c3, 1.0)
+            ]
+        };
         brush.Freeze();
         return brush;
     }

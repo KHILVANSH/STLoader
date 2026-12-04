@@ -1186,9 +1186,66 @@ public sealed class STLoaderTests : IDisposable
                     vm.IsSettingsGeneral = true;
                     Assert.Equal("General", vm.SelectedSettingsSection);
                     Assert.True(vm.IsSettingsGeneral);
+
+                    // P4: Exercise all 14 background themes (all 12 new themes + Waves/Static) in Dark & Light modes + previews.
+                    var bgHost = Assert.IsType<STLoader.Controls.AnimatedBackgroundHost>(win.FindName("MainBackgroundHost"));
+                    Assert.Equal(14, BackgroundThemeCatalog.All.Count);
+                    Assert.Equal(14, vm.BackgroundThemes.Count);
+
+                    vm.IsSettingsAppearance = true;
+                    vm.ActiveTab = ViewTabMode.Settings;
+                    Assert.False(vm.IsWindowBlurredOrHidden);
+                    bgHost.ForceReducedMotionOverride = false;
+                    vm.IsWindowBlurredOrHidden = false;
+                    bgHost.UpdatePlaybackState();
+
+                    foreach (var def in BackgroundThemeCatalog.All)
+                    {
+                        vm.SelectedBackgroundStyle = def.Key;
+                        disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                        Assert.Equal(def.IsAnimated ? 1 : 0, bgHost.ActiveStoryboardCount);
+                        if (def.IsAnimated)
+                            Assert.True(bgHost.IsAnimationActive, $"Expected animation active for {def.Key}");
+                        else
+                            Assert.False(bgHost.IsAnimationActive);
+                    }
+
+                    // Verify blur/hide pauses cleanly and resume restarts cleanly.
+                    vm.SelectedBackgroundStyle = "Bokeh";
+                    disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    Assert.True(bgHost.IsAnimationActive);
+
+                    vm.IsWindowBlurredOrHidden = true;
+                    disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    Assert.False(bgHost.IsAnimationActive);
+                    Assert.True(vm.ArePreviewAnimationsPaused);
+
+                    vm.IsWindowBlurredOrHidden = false;
+                    disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    Assert.True(bgHost.IsAnimationActive);
+                    Assert.False(vm.ArePreviewAnimationsPaused);
+
+                    // Verify reduced-motion holds a static frame while keeping scene geometry in visual tree.
+                    bgHost.ForceReducedMotionOverride = true;
+                    disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    Assert.False(bgHost.IsAnimationActive);
+                    Assert.True(bgHost.Children.Count > 0);
+                    bgHost.ForceReducedMotionOverride = null;
+
+                    // Render all themes cleanly in Light theme as well.
+                    ThemeService.ApplyTheme(ThemePreference.Light);
+                    foreach (var def in BackgroundThemeCatalog.All)
+                    {
+                        vm.SelectedBackgroundStyle = def.Key;
+                        disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                    }
+
+                    // Restore Calm default Waves & General section cleanly.
+                    vm.SelectedBackgroundStyle = "Waves";
+                    vm.ExitSettingsView();
+                    vm.IsSettingsGeneral = true;
                 }
 
-                ThemeService.ApplyTheme(ThemePreference.Light);
                 disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
 
                 win.ForceCleanupBeforeExit();

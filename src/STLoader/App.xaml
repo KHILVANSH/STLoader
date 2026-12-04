@@ -36,6 +36,15 @@
             <GradientStop Color="#141E90FF" Offset="0"/>
             <GradientStop Color="#1AFF0099" Offset="1"/>
         </LinearGradientBrush>
+        <RadialGradientBrush x:Key="InkBloomBrush">
+            <GradientStop Color="#381E90FF" Offset="0"/>
+            <GradientStop Color="#2200FF85" Offset="0.55"/>
+            <GradientStop Color="#000D0D0D" Offset="1"/>
+        </RadialGradientBrush>
+        <RadialGradientBrush x:Key="VignetteBrush">
+            <GradientStop Color="#00000000" Offset="0.45"/>
+            <GradientStop Color="#66000000" Offset="1"/>
+        </RadialGradientBrush>
 
         <Style TargetType="Window">
             <Setter Property="FontFamily" Value="Segoe UI"/>

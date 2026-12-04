@@ -139,6 +139,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isRestoringNavigation;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private bool _disposed;
+    private bool _isWindowBlurredOrHidden;
 
     private sealed record NavigationSnapshot(
         ViewTabMode Tab,
@@ -211,6 +212,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         foreach (var cat in SearchService.GetCuratedCategories())
             Categories.Add(new CategoryItemViewModel(cat));
 
+        var activeBg = BackgroundThemeCatalog.NormalizeKey(_config.BackgroundStyle);
+        foreach (var def in BackgroundThemeCatalog.All)
+            BackgroundThemes.Add(new BackgroundThemeItemViewModel(def) { IsSelected = def.Key == activeBg });
+
         RefreshDetectedCloudProviders();
         InitializeSteps(isUnload: false);
         LoadInitialCachedView();
@@ -223,6 +228,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<GameItemViewModel> Results { get; } = [];
     public ObservableCollection<CategoryItemViewModel> Categories { get; } = [];
+    public ObservableCollection<BackgroundThemeItemViewModel> BackgroundThemes { get; } = [];
     public ObservableCollection<InstallStepViewModel> InstallSteps { get; } = [];
     public ObservableCollection<string> ProcessingLogs { get; } = [];
     public ObservableCollection<string> DetectedCloudFolders { get; } = [];
@@ -231,7 +237,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<SortMode> SortModes { get; } = [SortMode.Relevance, SortMode.Top, SortMode.Newest, SortMode.Random];
     public IReadOnlyList<ThemePreference> ThemeOptions { get; } = [ThemePreference.SystemDefault, ThemePreference.Dark, ThemePreference.Light];
-    public IReadOnlyList<string> BackgroundStyles { get; } = ["Waves", "Aurora", "Mesh", "Static"];
+    public IReadOnlyList<string> BackgroundStyles { get; } = [.. BackgroundThemeCatalog.All.Select(t => t.Key)];
     public IReadOnlyList<string> SettingsSections { get; } = ["General", "Appearance", "Paths", "Injection", "Repair", "Network", "Advanced", "About"];
     public IReadOnlyList<string> CloudProviderOptions { get; } = ["Auto", "OneDrive", "GoogleDrive", "Dropbox", "iCloudDrive", "CustomFolder", "Rclone"];
 
@@ -390,22 +396,57 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public string SelectedBackgroundStyle
     {
-        get => BackgroundStyles.Contains(_config.BackgroundStyle, StringComparer.OrdinalIgnoreCase)
-            ? _config.BackgroundStyle
-            : "Waves";
+        get => BackgroundThemeCatalog.NormalizeKey(_config.BackgroundStyle);
         set
         {
-            var normalized = BackgroundStyles.FirstOrDefault(s => s.Equals(value, StringComparison.OrdinalIgnoreCase)) ?? "Waves";
+            var normalized = BackgroundThemeCatalog.NormalizeKey(value);
             if (!string.Equals(_config.BackgroundStyle, normalized, StringComparison.Ordinal))
             {
                 _config.BackgroundStyle = normalized;
                 _configService.Save(_config);
+                foreach (var item in BackgroundThemes)
+                    item.IsSelected = item.Key.Equals(normalized, StringComparison.Ordinal);
+
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ActiveBackgroundDisplay));
                 OnPropertyChanged(nameof(IsBgWaves));
                 OnPropertyChanged(nameof(IsBgAurora));
                 OnPropertyChanged(nameof(IsBgMesh));
                 OnPropertyChanged(nameof(IsBgStatic));
             }
+        }
+    }
+
+    public bool IsWindowBlurredOrHidden
+    {
+        get => _isWindowBlurredOrHidden;
+        set
+        {
+            if (SetProperty(ref _isWindowBlurredOrHidden, value))
+            {
+                OnPropertyChanged(nameof(IsBackgroundPaused));
+                OnPropertyChanged(nameof(ArePreviewAnimationsPaused));
+                OnPropertyChanged(nameof(ActiveBackgroundDisplay));
+            }
+        }
+    }
+
+    public bool IsBackgroundPaused => _isWindowBlurredOrHidden || !System.Windows.SystemParameters.ClientAreaAnimation;
+    public bool ArePreviewAnimationsPaused => IsBackgroundPaused || ActiveTab != ViewTabMode.Settings || !IsSettingsAppearance;
+
+    public string ActiveBackgroundDisplay
+    {
+        get
+        {
+            var current = BackgroundThemeCatalog.All.FirstOrDefault(t => t.Key == SelectedBackgroundStyle);
+            var label = current?.DisplayName ?? SelectedBackgroundStyle;
+            if (current is { IsAnimated: false })
+                return $"{label} (Static, 0% CPU)";
+            if (!System.Windows.SystemParameters.ClientAreaAnimation)
+                return $"{label} (Paused: Reduced Motion)";
+            if (_isWindowBlurredOrHidden)
+                return $"{label} (Paused: Unfocused / Hidden)";
+            return $"{label} (12fps active)";
         }
     }
 
@@ -520,6 +561,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSettingsNetwork));
         OnPropertyChanged(nameof(IsSettingsAdvanced));
         OnPropertyChanged(nameof(IsSettingsAbout));
+        OnPropertyChanged(nameof(ArePreviewAnimationsPaused));
     }
 
     public void ExitSettingsView()
@@ -727,6 +769,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(ShowGlobalChrome));
                 OnPropertyChanged(nameof(ShowCloudSyncBar));
                 OnPropertyChanged(nameof(ShowResultsGrid));
+                OnPropertyChanged(nameof(ArePreviewAnimationsPaused));
                 LoadActiveTabView();
             }
         }
@@ -793,6 +836,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(ShowGlobalChrome));
                 OnPropertyChanged(nameof(ShowCloudSyncBar));
                 OnPropertyChanged(nameof(ShowResultsGrid));
+                OnPropertyChanged(nameof(ArePreviewAnimationsPaused));
                 LoadActiveTabView();
             }
 

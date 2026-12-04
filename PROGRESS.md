@@ -59,3 +59,11 @@
 - Updated [MainWindow.xaml.cs](src/STLoader/Views/MainWindow.xaml.cs) with `ForceCleanupBeforeExit()` to stop ambient `Storyboard` animations, remove `HwndSource` hooks, dispose `TrailerWebView` and `ExpandedTrailerWebView` (closing child `msedgewebview2.exe` processes), cancel mid-init `WebView2` tasks, detach handlers, and trigger explicit `Application.Current.Shutdown(0)` when closing main window.
 - Made `MainViewModel.Dispose()` idempotent with shared `_lifetimeCts` cancellation.
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **34 passed, 0 failed**; live `publish\STLoader.exe` close verification via `WM_CLOSE` -> `EXITED_CLEANLY=True`, `REMAINING_STLOADER=0`.
+
+## Completed: P4 (Expanded) — 14 Transform/Opacity Animated Background Themes
+- Added `BackgroundThemeCatalog`, `BackgroundThemeItemViewModel`, `BackgroundSceneBuilder`, and `AnimatedBackgroundHost` covering all 12 requested themes (`Mesh` Drifting Gradient Mesh, `Starfield`, `Scanline`, `RainOnGlass`, `Bokeh`, `IsometricGrid`, `Aurora` Bands, `Topographic`, `FilmGrain`, `HexLattice`, `InkBloom`, `VinylGroove`) plus `Waves` and `Static` in both Dark (`#0D0D0D`) and Light (`#F4F7FB`) variants with live muted preview tiles in **Settings -> Appearance**.
+- Automatically pauses on window blur/minimize/hide (`Activated` / `Deactivated` / `StateChanged` / `IsVisibleChanged`) and holds a static mid-cycle frame when reduced motion is enabled (`ClientAreaAnimation == false`).
+- **Measured Release Idle CPU (`1280x820`, 16-core `RenderMode.SoftwareOnly`, `SoftCache` + 4–10fps `Storyboard`s)**:
+  - `Mesh` **2.76%** | `Starfield` **3.89%** | `Scanline` **2.01%** | `RainOnGlass` **1.64%** | `Bokeh` **1.79%** | `IsometricGrid` **2.03%** | `Aurora` **4.15%**
+  - `Topographic` **3.46%** | `FilmGrain` **3.24%** | `HexLattice` **0.81%** | `InkBloom` **3.09%** | `VinylGroove` **2.53%** | `Waves` **3.40%** | `Static` **0.00%**
+  - **Max Idle CPU**: **4.15%** (all 14 under 5% budget).

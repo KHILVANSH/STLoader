@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — P4 Expanded Backgrounds & Shutdown Cleanup
+- **14 Token-Driven Background Themes (`AnimatedBackgroundHost` + `BackgroundSceneBuilder`)**: Expanded Appearance backgrounds to include all 12 new themes (`Drifting Gradient Mesh`, `Dim Parallax Starfield`, `Scanline Sweep`, `Rain on Glass`, `Bokeh Dust Motes`, `Isometric Grid Pulse`, `Aurora Bands`, `Topographic Contours`, `Film Grain + Vignette`, `Hex Lattice Travel`, `Ink Bloom`, `Vinyl Groove Rotation`) alongside default `Layered Waves` and zero-motion `Calm Static`, with live muted preview tiles inside **Settings -> Appearance**, automatic pause on blur/minimize/hide, and static mid-frame hold under Windows Reduced Motion.
+- **Clean Shutdown & WebView2 Disposal**: Fixed lingering background processes after exit via `MainWindow.ForceCleanupBeforeExit()`, `App.OnExit` shutdown guards, idempotent `MainViewModel.Dispose()`, and synchronous `WebView2` teardown.
+
 ## v1.5.1 (2026-12-04)
 - **Startup XAML Crash Fix**: Added property setters on `MainViewModel.IsSettingsGeneral` through `IsSettingsAbout` (and explicit assembly-qualified `MainWindow` icon pack URI) so WPF `TwoWay` RadioButton bindings attach cleanly during `MainWindow.Show()` without throwing `InvalidOperationException`.
 - **Silent In-App Self-Update & File-Only Patching**: Replaced browser redirects on `Update App Now` (both in **Settings -> Network** and the top-right update toast) with silent in-app updates:

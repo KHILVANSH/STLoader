@@ -60,19 +60,25 @@ public partial class MainWindow : Window
             if (sv is not null)
                 sv.ScrollChanged += ResultsList_ScrollChanged;
 
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                WaveStoryboard?.Pause();
-                AuroraStoryboard?.Pause();
-                MeshStoryboard?.Pause();
-            }
+            _vm.IsWindowBlurredOrHidden = WindowState == WindowState.Minimized || !IsVisible;
+            MainBackgroundHost?.UpdatePlaybackState();
         };
+        Activated += (_, _) => UpdateBackgroundFocusState(blurred: false);
+        Deactivated += (_, _) => UpdateBackgroundFocusState(blurred: true);
+        StateChanged += (_, _) => UpdateBackgroundFocusState(blurred: WindowState == WindowState.Minimized || !IsActive);
+        IsVisibleChanged += (_, _) => UpdateBackgroundFocusState(blurred: !IsVisible || WindowState == WindowState.Minimized);
         Closed += (_, _) =>
         {
             ForceCleanupBeforeExit();
             if (Application.Current is not null && ReferenceEquals(Application.Current.MainWindow, this))
                 Application.Current.Shutdown(0);
         };
+    }
+
+    private void UpdateBackgroundFocusState(bool blurred)
+    {
+        if (_isClosed) return;
+        _vm.IsWindowBlurredOrHidden = WindowState == WindowState.Minimized || !IsVisible || blurred;
     }
 
     /// <summary>
@@ -85,9 +91,7 @@ public partial class MainWindow : Window
             return;
 
         _isClosed = true;
-        try { WaveStoryboard?.Stop(); } catch { }
-        try { AuroraStoryboard?.Stop(); } catch { }
-        try { MeshStoryboard?.Stop(); } catch { }
+        _vm.IsWindowBlurredOrHidden = true;
         StopSmoothScroll();
 
         if (_hwndSource is not null)

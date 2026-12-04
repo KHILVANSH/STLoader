@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         xmlns:conv="clr-namespace:STLoader.Converters"
+        xmlns:controls="clr-namespace:STLoader.Controls"
         Title="STLoader"
         Icon="pack://application:,,,/STLoader;component/Assets/app.ico"
         Width="1280"
@@ -30,123 +31,12 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- P4 Subtle Animated Background Themes (12fps, Token-Driven Dark & Light, honors Reduced Motion) -->
-        <!-- 1. Waves -->
-        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
-                 Visibility="{Binding IsBgWaves, Converter={StaticResource BoolToVis}}">
-            <Canvas x:Name="WaveCanvas" Width="1200" Height="675" ClipToBounds="True">
-                <Canvas.Triggers>
-                    <EventTrigger RoutedEvent="Canvas.Loaded">
-                        <BeginStoryboard x:Name="WaveBeginStoryboard">
-                            <Storyboard x:Name="WaveStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
-                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="X" From="-28" To="28" Duration="0:0:28">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave1Shift" Storyboard.TargetProperty="Y" From="0" To="10" Duration="0:0:21">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="X" From="30" To="-30" Duration="0:0:35">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave2Shift" Storyboard.TargetProperty="Y" From="9" To="-8" Duration="0:0:26">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave3Shift" Storyboard.TargetProperty="X" From="-22" To="22" Duration="0:0:32">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Wave4Shift" Storyboard.TargetProperty="X" From="18" To="-18" Duration="0:0:40">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Canvas.Triggers>
-                <Path Fill="{DynamicResource WaveBrush1}"
-                      Data="M -140,435 C 180,262 420,540 705,345 C 930,187 1110,315 1340,195 L 1340,720 L -140,720 Z">
-                    <Path.RenderTransform><TranslateTransform x:Name="Wave1Shift"/></Path.RenderTransform>
-                </Path>
-                <Path Fill="{DynamicResource WaveBrush2}"
-                      Data="M -140,510 C 232,367 487,600 765,390 C 960,240 1117,382 1340,285 L 1340,720 L -140,720 Z">
-                    <Path.RenderTransform><TranslateTransform x:Name="Wave2Shift"/></Path.RenderTransform>
-                </Path>
-                <Path Fill="{DynamicResource WaveBrush3}"
-                      Data="M -140,255 C 210,382 465,120 735,292 C 967,435 1117,195 1340,255 L 1340,390 C 1087,345 922,510 682,367 C 427,217 195,450 -140,337 Z">
-                    <Path.RenderTransform><TranslateTransform x:Name="Wave3Shift"/></Path.RenderTransform>
-                </Path>
-                <Path Fill="{DynamicResource WaveBrush4}"
-                      Data="M -140,570 C 270,465 555,645 840,480 C 1020,375 1140,465 1340,420 L 1340,720 L -140,720 Z">
-                    <Path.RenderTransform><TranslateTransform x:Name="Wave4Shift"/></Path.RenderTransform>
-                </Path>
-            </Canvas>
-        </Viewbox>
-
-        <!-- 2. Aurora -->
-        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
-                 Visibility="{Binding IsBgAurora, Converter={StaticResource BoolToVis}}">
-            <Canvas x:Name="AuroraCanvas" Width="1200" Height="675" ClipToBounds="True">
-                <Canvas.Triggers>
-                    <EventTrigger RoutedEvent="Canvas.Loaded">
-                        <BeginStoryboard>
-                            <Storyboard x:Name="AuroraStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
-                                <DoubleAnimation Storyboard.TargetName="Aurora1Shift" Storyboard.TargetProperty="X" From="-40" To="45" Duration="0:0:24">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Aurora1Shift" Storyboard.TargetProperty="Y" From="-18" To="22" Duration="0:0:19">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Aurora2Shift" Storyboard.TargetProperty="X" From="38" To="-42" Duration="0:0:29">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Aurora2Shift" Storyboard.TargetProperty="Y" From="16" To="-20" Duration="0:0:22">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Canvas.Triggers>
-                <Ellipse Width="780" Height="420" Canvas.Left="-120" Canvas.Top="280" Fill="{DynamicResource WaveBrush1}" Opacity="0.72">
-                    <Ellipse.RenderTransform><TranslateTransform x:Name="Aurora1Shift"/></Ellipse.RenderTransform>
-                </Ellipse>
-                <Ellipse Width="820" Height="450" Canvas.Left="520" Canvas.Top="-110" Fill="{DynamicResource WaveBrush2}" Opacity="0.72">
-                    <Ellipse.RenderTransform><TranslateTransform x:Name="Aurora2Shift"/></Ellipse.RenderTransform>
-                </Ellipse>
-                <Ellipse Width="640" Height="360" Canvas.Left="280" Canvas.Top="180" Fill="{DynamicResource WaveBrush3}" Opacity="0.5"/>
-            </Canvas>
-        </Viewbox>
-
-        <!-- 3. Geometric Mesh -->
-        <Viewbox Grid.RowSpan="5" Stretch="UniformToFill" IsHitTestVisible="False"
-                 Visibility="{Binding IsBgMesh, Converter={StaticResource BoolToVis}}">
-            <Canvas x:Name="MeshCanvas" Width="1200" Height="675" ClipToBounds="True">
-                <Canvas.Triggers>
-                    <EventTrigger RoutedEvent="Canvas.Loaded">
-                        <BeginStoryboard>
-                            <Storyboard x:Name="MeshStoryboard" Timeline.DesiredFrameRate="12" RepeatBehavior="Forever" AutoReverse="True">
-                                <DoubleAnimation Storyboard.TargetName="Mesh1Shift" Storyboard.TargetProperty="X" From="-24" To="24" Duration="0:0:22">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                                <DoubleAnimation Storyboard.TargetName="Mesh2Shift" Storyboard.TargetProperty="Y" From="-16" To="18" Duration="0:0:27">
-                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Canvas.Triggers>
-                <Polygon Points="-80,675 340,260 820,490 1280,140 1280,675" Fill="{DynamicResource WaveBrush1}" Opacity="0.68">
-                    <Polygon.RenderTransform><TranslateTransform x:Name="Mesh1Shift"/></Polygon.RenderTransform>
-                </Polygon>
-                <Polygon Points="-80,210 460,420 960,120 1280,360 1280,675 -80,675" Fill="{DynamicResource WaveBrush2}" Opacity="0.54">
-                    <Polygon.RenderTransform><TranslateTransform x:Name="Mesh2Shift"/></Polygon.RenderTransform>
-                </Polygon>
-                <Polygon Points="180,675 680,340 1280,520 1280,675" Fill="{DynamicResource WaveBrush4}" Opacity="0.52"/>
-            </Canvas>
-        </Viewbox>
-
-        <!-- 4. Static Calm Glow (0% Animation CPU) -->
-        <Border Grid.RowSpan="5" IsHitTestVisible="False"
-                Background="{DynamicResource WaveBrush1}"
-                Opacity="0.16"
-                Visibility="{Binding IsBgStatic, Converter={StaticResource BoolToVis}}"/>
+        <!-- P4 Animated Background Host (12fps transform/opacity-only, pauses on blur/hide, static under reduced motion) -->
+        <controls:AnimatedBackgroundHost x:Name="MainBackgroundHost"
+                                         Grid.RowSpan="5"
+                                         IsHitTestVisible="False"
+                                         ThemeKey="{Binding SelectedBackgroundStyle}"
+                                         IsPaused="{Binding IsBackgroundPaused}"/>
 
         <!-- Row 0: Single Search Header + Dark/Light Sort + View Tabs (hidden inside Settings route) -->
         <Border Grid.Row="0"
@@ -1300,124 +1190,60 @@
 
                             <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
                                 <StackPanel>
-                                    <TextBlock Text="ANIMATED BACKGROUND STYLE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Subtle, theme-aware background layers (12fps low-CPU, automatically paused if Windows reduces motion). Active: "
-                                               FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,10"/>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="ANIMATED BACKGROUND STYLE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding ActiveBackgroundDisplay}" FontSize="11" Foreground="{DynamicResource NeonGreenBrush}" FontWeight="SemiBold"/>
+                                    </Grid>
+                                    <TextBlock Text="14 theme-aware backgrounds (Dark &amp; Light, 12fps transform/opacity composited, pauses when unfocused/hidden or under Windows Reduced Motion)."
+                                               FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
-                                    <WrapPanel Orientation="Horizontal">
-                                        <!-- Preview Tile: Waves -->
-                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
-                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Waves">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
-                                                        <Grid>
-                                                            <Canvas Width="178" Height="112">
-                                                                <Path Fill="{DynamicResource WaveBrush1}" Data="M 0,72 C 45,45 95,88 178,52 L 178,112 L 0,112 Z"/>
-                                                                <Path Fill="{DynamicResource WaveBrush2}" Data="M 0,88 C 55,66 120,96 178,72 L 178,112 L 0,112 Z"/>
-                                                            </Canvas>
-                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
-                                                                <TextBlock Text="Waves (Slow Drift)" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                                    <ItemsControl ItemsSource="{Binding BackgroundThemes}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
+                                                        Command="{Binding DataContext.SelectBackgroundStyleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding Key}"
+                                                        ToolTip="{Binding Description}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
+                                                                <Grid>
+                                                                    <controls:AnimatedBackgroundHost ThemeKey="{Binding Key}"
+                                                                                                     IsPreview="True"
+                                                                                                     IsPaused="{Binding DataContext.ArePreviewAnimationsPaused, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                                                     Opacity="0.78"/>
+                                                                    <Border VerticalAlignment="Bottom" Background="#A6000000" Padding="8,5">
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding DisplayName}" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                                            <TextBlock Text="{Binding Description}" Foreground="#CBD5E1" FontSize="9" TextTrimming="CharacterEllipsis"/>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                    <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                                                            Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                                        <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
+                                                                    </Border>
+                                                                </Grid>
                                                             </Border>
-                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
-                                                                    Visibility="{Binding DataContext.IsBgWaves, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Button.Template>
-                                        </Button>
-
-                                        <!-- Preview Tile: Aurora -->
-                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
-                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Aurora">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
-                                                        <Grid>
-                                                            <Canvas Width="178" Height="112">
-                                                                <Ellipse Width="120" Height="74" Canvas.Left="-18" Canvas.Top="36" Fill="{DynamicResource WaveBrush1}"/>
-                                                                <Ellipse Width="120" Height="74" Canvas.Left="76" Canvas.Top="-12" Fill="{DynamicResource WaveBrush2}"/>
-                                                            </Canvas>
-                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
-                                                                <TextBlock Text="Aurora Glow" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
-                                                            </Border>
-                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
-                                                                    Visibility="{Binding DataContext.IsBgAurora, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Button.Template>
-                                        </Button>
-
-                                        <!-- Preview Tile: Mesh -->
-                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
-                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Mesh">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
-                                                        <Grid>
-                                                            <Canvas Width="178" Height="112">
-                                                                <Polygon Points="0,112 52,42 126,78 178,24 178,112" Fill="{DynamicResource WaveBrush1}"/>
-                                                                <Polygon Points="0,36 78,76 178,18 178,112 0,112" Fill="{DynamicResource WaveBrush3}" Opacity="0.6"/>
-                                                            </Canvas>
-                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
-                                                                <TextBlock Text="Geometric Mesh" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
-                                                            </Border>
-                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
-                                                                    Visibility="{Binding DataContext.IsBgMesh, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Button.Template>
-                                        </Button>
-
-                                        <!-- Preview Tile: Static -->
-                                        <Button Margin="0,0,10,10" Padding="0" Cursor="Hand"
-                                                Command="{Binding SelectBackgroundStyleCommand}" CommandParameter="Static">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border x:Name="Bd" Width="178" Height="112" CornerRadius="4" Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1.5" ClipToBounds="True">
-                                                        <Grid>
-                                                            <Border Background="{DynamicResource WaveBrush1}" Opacity="0.22"/>
-                                                            <Border VerticalAlignment="Bottom" Background="#99000000" Padding="8,5">
-                                                                <TextBlock Text="Calm Static (No Motion)" Foreground="#FFFFFF" FontSize="11" FontWeight="SemiBold"/>
-                                                            </Border>
-                                                            <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Padding="5,1" Background="{DynamicResource AccentBrush}" CornerRadius="2"
-                                                                    Visibility="{Binding DataContext.IsBgStatic, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                                                <TextBlock Text="ACTIVE" Foreground="#FFFFFF" FontSize="9" FontWeight="Bold"/>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Button.Template>
-                                        </Button>
-                                    </WrapPanel>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HoverAccentBrush}"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
