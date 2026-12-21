@@ -1348,80 +1348,146 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- 5. REPAIR (Dry-Run + Safe-Fix + Severity Badges + DRM Unpack) -->
-                        <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"
-                                Visibility="{Binding IsSettingsRepair, Converter={StaticResource BoolToVis}}">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="STEAM &amp; STEAMTOOLS DIAGNOSTICS &amp; REPAIR" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                                    <Button Grid.Column="1" Content="Run Diagnostics" Style="{StaticResource ToolButton}" Padding="9,3" FontSize="11" Command="{Binding RunDiagnosticsCommand}"/>
-                                </Grid>
+                        <!-- 5. REPAIR (Steam Client Diagnostics & Repair Suite) -->
+                        <StackPanel Visibility="{Binding IsSettingsRepair, Converter={StaticResource BoolToVis}}">
+                            <!-- Diagnostics Overview -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="STEAM DIAGNOSTICS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="Run Diagnostics" Style="{StaticResource ToolButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" Command="{Binding RunDiagnosticsCommand}"/>
+                                        <Button Grid.Column="2" Content="Fix All Safe Issues" Style="{StaticResource PrimaryAccentButton}" Padding="10,4" FontSize="11" Command="{Binding FullSafeRepairCommand}"/>
+                                    </Grid>
 
-                                <ItemsControl ItemsSource="{Binding DiagnosticChecks}" Margin="0,0,0,10">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,3">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="64"/>
-                                                    <ColumnDefinition Width="195"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding SeverityBadge}" FontFamily="Consolas" FontSize="11" FontWeight="Bold">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Severity}" Value="Warning">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Severity}" Value="Critical">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource HoverAccentBrush}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Healthy}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource NeonGreenBrush}"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource TextPrimary}"/>
-                                                <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <Button Content="Dry Run Preview" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairDryRunCommand}"/>
-                                    <Button Content="Safe Fix Issues" Style="{StaticResource PrimaryAccentButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairArtifactsCommand}"/>
-                                    <Button Content="Clear Steam Cache" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearSteamCacheCommand}"/>
-                                    <Button Content="Restart Steam" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RestartSteamCommand}"/>
-                                    <Button Content="Flush Steam Config" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding FlushSteamConfigCommand}"/>
-                                    <Button Content="Repair SteamTools Loader" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairSteamToolsLoaderCommand}"/>
-                                    <Button Content="Add Defender Exclusion" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding AddDefenderExclusionCommand}"/>
-                                </WrapPanel>
-
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="Fix Error 54 (SteamStub DRM Unpack) AppID:" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Text="{Binding Error54AppIdInput, UpdateSourceTrigger=PropertyChanged}" Width="120" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,3" FontFamily="Consolas" FontSize="11" Margin="0,0,8,0"/>
-                                    <Button Content="Unpack Game DRM" Style="{StaticResource ToolButton}" Padding="10,4" FontSize="11" Command="{Binding FixError54Command}"/>
+                                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding DiagnosticChecks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,3">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="62"/>
+                                                            <ColumnDefinition Width="205"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding SeverityBadge}" FontFamily="Consolas" FontSize="11" FontWeight="Bold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Severity}" Value="Warning">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Severity}" Value="Critical">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource HoverAccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Healthy}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource NeonGreenBrush}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource TextPrimary}"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                 </StackPanel>
+                            </Border>
 
-                                <TextBlock Text="{Binding RepairStatusMessage}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                            <!-- Startup & Core Client (fixes Failed to load steamui.dll) -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="STARTUP &amp; CORE CLIENT" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Fix steamui.dll" Style="{StaticResource PrimaryAccentButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairSteamUiDllCommand}"/>
+                                        <Button Content="Force Core Repair" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ForceCoreRepairCommand}"/>
+                                        <Button Content="Clear Compat Flags" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearCompatFlagsCommand}"/>
+                                        <Button Content="Repair Service" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairSteamServiceCommand}"/>
+                                        <Button Content="Fix steam:// Links" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairUrlProtocolCommand}"/>
+                                        <Button Content="Clean Crash &amp; Configs" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding CleanCrashConfigsCommand}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
 
-                                <ItemsControl ItemsSource="{Binding RepairLogs}" Margin="0,6,0,0">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Border>
+                            <!-- Caches & Library -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="CACHES &amp; LIBRARY" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Clear App Cache" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearSteamCacheCommand}"/>
+                                        <Button Content="Clear Download Cache" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearDownloadCacheCommand}"/>
+                                        <Button Content="Clear Web &amp; Shader" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ClearWebShaderCacheCommand}"/>
+                                        <Button Content="Dry Run" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairDryRunCommand}"/>
+                                        <Button Content="Fix Library Files" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RepairArtifactsCommand}"/>
+                                        <Button Content="Flush Config" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding FlushSteamConfigCommand}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Network, Launch & System -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="NETWORK, LAUNCH &amp; SYSTEM" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Flush DNS" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding FlushNetworkDnsCommand}"/>
+                                        <Button Content="Allow in Firewall" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding AddFirewallRulesCommand}"/>
+                                        <Button Content="Defender Exclusion" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding AddDefenderExclusionCommand}"/>
+                                        <Button Content="Force Stop Steam" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding ForceStopSteamCommand}"/>
+                                        <Button Content="Restart Steam" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding RestartSteamCommand}"/>
+                                        <Button Content="Launch Safe UI" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding LaunchSteamSafeUiCommand}"/>
+                                        <Button Content="Get VC++ Runtimes" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,6,6" Command="{Binding OpenVcRedistCommand}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Compatibility Tools -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="COMPATIBILITY TOOLS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Repair Loader" Style="{StaticResource ToolButton}" Padding="10,5" FontSize="11" Margin="0,0,12,4" Command="{Binding RepairSteamToolsLoaderCommand}"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
+                                            <TextBlock Text="Error 54 AppID:" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBox Text="{Binding Error54AppIdInput, UpdateSourceTrigger=PropertyChanged}" Width="110" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Padding="6,3" FontFamily="Consolas" FontSize="11" Margin="0,0,6,0"/>
+                                            <Button Content="Unpack DRM" Style="{StaticResource ToolButton}" Padding="10,4" FontSize="11" Command="{Binding FixError54Command}"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Repair Status & Output Log -->
+                            <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding RepairStatusMessage}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="Copy Log" Style="{StaticResource ToolButton}" Padding="9,3" FontSize="11" Margin="8,0,0,0" Click="CopyRepairLog_Click"
+                                                Visibility="{Binding HasRepairLogs, Converter={StaticResource BoolToVis}}"/>
+                                    </Grid>
+                                    <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0"
+                                                  Visibility="{Binding HasRepairLogs, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl ItemsSource="{Binding RepairLogs}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
 
                         <!-- 6. NETWORK & UPDATES -->
                         <Border Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="14"

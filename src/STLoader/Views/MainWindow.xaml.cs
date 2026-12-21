@@ -760,6 +760,20 @@ public partial class MainWindow : Window
         OpenFolderInExplorer(_vm.CrashLogDirDisplay, "Crash logs");
     }
 
+    private void CopyRepairLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var text = _vm.RepairStatusMessage + Environment.NewLine + string.Join(Environment.NewLine, _vm.RepairLogs);
+            Clipboard.SetText(text.Trim());
+            _vm.StatusMessage = "Repair log copied.";
+        }
+        catch
+        {
+            // Clipboard unavailable.
+        }
+    }
+
     private void OpenWorkspaceFolder_Click(object sender, RoutedEventArgs e)
     {
         OpenFolderInExplorer(_vm.WorkspaceRootDisplay, "STLoader workspace");

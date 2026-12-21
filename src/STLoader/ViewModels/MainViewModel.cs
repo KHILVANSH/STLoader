@@ -209,11 +209,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DismissUpdateToastCommand = new RelayCommand(_ => IsUpdateToastVisible = false);
         DisableUpdateToastCommand = new RelayCommand(_ => { ShowUpdateToastNotifications = false; IsUpdateToastVisible = false; });
         RunDiagnosticsCommand = new RelayCommand(_ => RunSteamDiagnostics(), _ => !IsRepairBusy);
+        FullSafeRepairCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RunFullSafeSteamRepairAsync()), _ => !IsRepairBusy);
+        RepairSteamUiDllCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamStartupAndUiDll(forceCoreRedownload: false, relaunchSteam: true))), _ => !IsRepairBusy);
+        ForceCoreRepairCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamStartupAndUiDll(forceCoreRedownload: true, relaunchSteam: true))), _ => !IsRepairBusy);
+        ClearCompatFlagsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.ClearSteamCompatibilityFlags())), _ => !IsRepairBusy);
+        RepairSteamServiceCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamClientService())), _ => !IsRepairBusy);
+        RepairUrlProtocolCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamUrlProtocol())), _ => !IsRepairBusy);
         RepairDryRunCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsArtifactsAsync(CancellationToken.None, dryRun: true)), _ => !IsRepairBusy);
         RepairArtifactsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsArtifactsAsync()), _ => !IsRepairBusy);
         ClearSteamCacheCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.ClearSteamAppAndWebCache())), _ => !IsRepairBusy);
+        ClearDownloadCacheCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.ClearSteamDownloadCache())), _ => !IsRepairBusy);
+        ClearWebShaderCacheCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.ClearWebAndShaderCache())), _ => !IsRepairBusy);
+        CleanCrashConfigsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairCorruptConfigsAndCrashes())), _ => !IsRepairBusy);
+        FlushNetworkDnsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.Client.FlushNetworkAndDnsAsync()), _ => !IsRepairBusy);
+        AddFirewallRulesCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.AddSteamFirewallRules())), _ => !IsRepairBusy);
+        ForceStopSteamCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.ForceStopSteam())), _ => !IsRepairBusy);
         RestartSteamCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.RestartSteam())), _ => !IsRepairBusy);
+        LaunchSteamSafeUiCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.LaunchSteamWithArgs("-cef-disable-gpu -cef-disable-gpu-compositing -no-dwrite", "Safe UI"))), _ => !IsRepairBusy);
         FlushSteamConfigCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.FlushSteamConfigProtocol())), _ => !IsRepairBusy);
+        OpenVcRedistCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.OpenOfficialVcRedistDownload())), _ => !IsRepairBusy);
         AddDefenderExclusionCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.AddDefenderExclusion())), _ => !IsRepairBusy);
         RepairSteamToolsLoaderCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RepairSteamToolsLoaderAsync()), _ => !IsRepairBusy);
         FixError54Command = new RelayCommand(_ => _ = RunError54FixAsync(), _ => !IsRepairBusy);
@@ -295,14 +309,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand DismissUpdateToastCommand { get; }
     public RelayCommand DisableUpdateToastCommand { get; }
     public RelayCommand RunDiagnosticsCommand { get; }
+    public RelayCommand FullSafeRepairCommand { get; }
+    public RelayCommand RepairSteamUiDllCommand { get; }
+    public RelayCommand ForceCoreRepairCommand { get; }
+    public RelayCommand ClearCompatFlagsCommand { get; }
+    public RelayCommand RepairSteamServiceCommand { get; }
+    public RelayCommand RepairUrlProtocolCommand { get; }
     public RelayCommand RepairDryRunCommand { get; }
     public RelayCommand RepairArtifactsCommand { get; }
     public RelayCommand ClearSteamCacheCommand { get; }
+    public RelayCommand ClearDownloadCacheCommand { get; }
+    public RelayCommand ClearWebShaderCacheCommand { get; }
+    public RelayCommand CleanCrashConfigsCommand { get; }
+    public RelayCommand FlushNetworkDnsCommand { get; }
+    public RelayCommand AddFirewallRulesCommand { get; }
+    public RelayCommand ForceStopSteamCommand { get; }
     public RelayCommand RestartSteamCommand { get; }
+    public RelayCommand LaunchSteamSafeUiCommand { get; }
     public RelayCommand FlushSteamConfigCommand { get; }
+    public RelayCommand OpenVcRedistCommand { get; }
     public RelayCommand AddDefenderExclusionCommand { get; }
     public RelayCommand RepairSteamToolsLoaderCommand { get; }
     public RelayCommand FixError54Command { get; }
+
+    public bool HasRepairLogs => RepairLogs.Count > 0;
 
     public bool IsRepairBusy
     {
@@ -312,11 +342,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isRepairBusy, value))
             {
                 RunDiagnosticsCommand.RaiseCanExecuteChanged();
+                FullSafeRepairCommand.RaiseCanExecuteChanged();
+                RepairSteamUiDllCommand.RaiseCanExecuteChanged();
+                ForceCoreRepairCommand.RaiseCanExecuteChanged();
+                ClearCompatFlagsCommand.RaiseCanExecuteChanged();
+                RepairSteamServiceCommand.RaiseCanExecuteChanged();
+                RepairUrlProtocolCommand.RaiseCanExecuteChanged();
                 RepairDryRunCommand.RaiseCanExecuteChanged();
                 RepairArtifactsCommand.RaiseCanExecuteChanged();
                 ClearSteamCacheCommand.RaiseCanExecuteChanged();
+                ClearDownloadCacheCommand.RaiseCanExecuteChanged();
+                ClearWebShaderCacheCommand.RaiseCanExecuteChanged();
+                CleanCrashConfigsCommand.RaiseCanExecuteChanged();
+                FlushNetworkDnsCommand.RaiseCanExecuteChanged();
+                AddFirewallRulesCommand.RaiseCanExecuteChanged();
+                ForceStopSteamCommand.RaiseCanExecuteChanged();
                 RestartSteamCommand.RaiseCanExecuteChanged();
+                LaunchSteamSafeUiCommand.RaiseCanExecuteChanged();
                 FlushSteamConfigCommand.RaiseCanExecuteChanged();
+                OpenVcRedistCommand.RaiseCanExecuteChanged();
                 AddDefenderExclusionCommand.RaiseCanExecuteChanged();
                 RepairSteamToolsLoaderCommand.RaiseCanExecuteChanged();
                 FixError54Command.RaiseCanExecuteChanged();
@@ -2356,17 +2400,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RunSteamDiagnostics()
+    private void RunSteamDiagnostics(bool updateStatusMessage = true)
     {
         DiagnosticChecks.Clear();
         var checks = _repair.Diagnose();
         foreach (var c in checks)
             DiagnosticChecks.Add(c);
 
-        var issues = checks.Count(c => !c.Healthy);
-        RepairStatusMessage = issues == 0
-            ? "All Steam and SteamTools checks passed."
-            : $"{issues} potential issue(s) detected. Use the repair actions below.";
+        if (updateStatusMessage)
+        {
+            var issues = checks.Count(c => !c.Healthy);
+            var critical = checks.Count(c => !c.Healthy && c.Severity == DiagnosticSeverity.Critical);
+            RepairStatusMessage = issues == 0
+                ? "All Steam checks passed."
+                : critical > 0
+                    ? $"{issues} issue(s) detected ({critical} critical)."
+                    : $"{issues} issue(s) detected.";
+        }
     }
 
     private async Task RunRepairAsync(Func<Task<RepairActionResult>> action)
@@ -2374,6 +2424,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (IsRepairBusy) return;
         IsRepairBusy = true;
         RepairLogs.Clear();
+        OnPropertyChanged(nameof(HasRepairLogs));
         RepairStatusMessage = "Running repair...";
         try
         {
@@ -2381,7 +2432,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RepairStatusMessage = res.Summary;
             foreach (var d in res.Details)
                 RepairLogs.Add(d);
-            RunSteamDiagnostics();
+            OnPropertyChanged(nameof(HasRepairLogs));
+            RunSteamDiagnostics(updateStatusMessage: false);
         }
         catch (Exception ex)
         {

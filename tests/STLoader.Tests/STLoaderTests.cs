@@ -1425,6 +1425,100 @@ public sealed class STLoaderTests : IDisposable
         Assert.Equal(120_000, writtenExe.Length);
     }
 
+    [Fact]
+    public void SteamClientRepairService_DiagnosesAndRepairsSteamUiDllStagingCachesAndConfigs()
+    {
+        static byte[] BuildFakePe(ushort machine)
+        {
+            var buf = new byte[256];
+            buf[0] = (byte)'M';
+            buf[1] = (byte)'Z';
+            BitConverter.GetBytes(0x80).CopyTo(buf, 0x3C);
+            buf[0x80] = (byte)'P';
+            buf[0x81] = (byte)'E';
+            BitConverter.GetBytes(machine).CopyTo(buf, 0x84);
+            return buf;
+        }
+
+        var steamDir = Path.Combine(_tempDir, "SteamClientTest");
+        var packageDir = Path.Combine(steamDir, "package");
+        var pkgTmpDir = Path.Combine(packageDir, "tmp");
+        var configDir = Path.Combine(steamDir, "config");
+        var steamAppsDir = Path.Combine(steamDir, "steamapps");
+        var downloadingDir = Path.Combine(steamAppsDir, "downloading");
+        var shaderDir = Path.Combine(steamAppsDir, "shadercache");
+        var htmlCacheDir = Path.Combine(configDir, "htmlcache");
+
+        Directory.CreateDirectory(pkgTmpDir);
+        Directory.CreateDirectory(downloadingDir);
+        Directory.CreateDirectory(shaderDir);
+        Directory.CreateDirectory(htmlCacheDir);
+
+        // x64 steam.exe with mismatched x86 steamui.dll
+        var exePath = Path.Combine(steamDir, "steam.exe");
+        var uiPath = Path.Combine(steamDir, "steamui.dll");
+        File.WriteAllBytes(exePath, BuildFakePe(0x8664));
+        File.WriteAllBytes(uiPath, BuildFakePe(0x014C));
+
+        Assert.Equal((ushort)0x8664, SteamClientRepairService.ReadPeMachineType(exePath));
+        Assert.Equal((ushort)0x014C, SteamClientRepairService.ReadPeMachineType(uiPath));
+
+        var badFile = Path.Combine(steamDir, "corrupt.dll");
+        File.WriteAllText(badFile, "not a pe");
+        Assert.Equal((ushort)0, SteamClientRepairService.ReadPeMachineType(badFile));
+
+        // Seed .crash, package\beta, zero-byte package file, steam.cfg inhibit, download cache, ClientRegistry.blob, shader cache, corrupt loginusers.vdf with valid .bak
+        File.WriteAllText(Path.Combine(steamDir, ".crash"), "crash");
+        File.WriteAllText(Path.Combine(packageDir, "beta"), "publicbeta");
+        File.WriteAllBytes(Path.Combine(packageDir, "empty.zip"), []);
+        File.WriteAllText(Path.Combine(steamDir, "steam.cfg"), "BootStrapperInhibitAll=enable\n");
+        File.WriteAllText(Path.Combine(downloadingDir, "partial.bin"), "part");
+        File.WriteAllText(Path.Combine(steamDir, "ClientRegistry.blob"), "old");
+        File.WriteAllText(Path.Combine(shaderDir, "shader.cache"), "cache");
+        File.WriteAllText(Path.Combine(htmlCacheDir, "index"), "html");
+        File.WriteAllText(Path.Combine(steamAppsDir, "libraryfolders.vdf"), "\"libraryfolders\" { \"0\" { \"path\" \"Z:\\\\DoesNotExist12345\" } }");
+
+        var loginUsers = Path.Combine(configDir, "loginusers.vdf");
+        File.WriteAllText(loginUsers, "\"users\" { \"broken\"");
+        File.WriteAllText(loginUsers + ".bak", "\"users\" { \"ok\" \"1\" }");
+
+        var config = new AppConfig { SteamPath = steamDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_client_repair"));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups_client_repair"), logger);
+        var client = new SteamClientRepairService(config, backups, logger, root => [root]);
+
+        var checks = client.DiagnoseClient(steamDir);
+        Assert.Contains(checks, c => c.Name == "Core Client Binaries" && !c.Healthy && c.Severity == DiagnosticSeverity.Critical && c.Detail.Contains("arch mismatch"));
+        Assert.Contains(checks, c => c.Name == "Unclean Shutdown Marker" && !c.Healthy);
+        Assert.Contains(checks, c => c.Name == "Update Staging (package)" && !c.Healthy);
+        Assert.Contains(checks, c => c.Name == "Login & AppManifest Syntax" && !c.Healthy && c.Detail.Contains("loginusers.vdf"));
+        Assert.Contains(checks, c => c.Name == "Steam Library Folders" && !c.Healthy);
+        Assert.Contains(checks, c => c.Name == "Download & Temp Caches" && !c.Healthy);
+
+        var uiFix = client.RepairSteamStartupAndUiDll(forceCoreRedownload: false, relaunchSteam: false);
+        Assert.True(uiFix.Succeeded);
+        Assert.False(File.Exists(uiPath));
+        Assert.False(File.Exists(Path.Combine(steamDir, ".crash")));
+        Assert.False(File.Exists(Path.Combine(packageDir, "beta")));
+        Assert.False(Directory.Exists(pkgTmpDir));
+        Assert.False(File.Exists(Path.Combine(packageDir, "empty.zip")));
+        Assert.False(File.Exists(Path.Combine(steamDir, "steam.cfg")));
+
+        var cfgFix = client.RepairCorruptConfigsAndCrashes();
+        Assert.True(cfgFix.Succeeded);
+        Assert.Equal("\"users\" { \"ok\" \"1\" }", File.ReadAllText(loginUsers));
+
+        var dlFix = client.ClearSteamDownloadCache(stopSteamFirst: false);
+        Assert.True(dlFix.Succeeded);
+        Assert.Empty(Directory.GetFiles(downloadingDir));
+        Assert.False(File.Exists(Path.Combine(steamDir, "ClientRegistry.blob")));
+
+        var webFix = client.ClearWebAndShaderCache(stopSteamFirst: false);
+        Assert.True(webFix.Succeeded);
+        Assert.False(Directory.Exists(htmlCacheDir));
+        Assert.Empty(Directory.GetFiles(shaderDir));
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

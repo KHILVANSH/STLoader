@@ -61,6 +61,7 @@ public sealed partial class SteamRepairService
     private readonly BackupService _backups;
     private readonly AppLogger _logger;
     private readonly string _downloadRoot;
+    private readonly SteamClientRepairService _clientRepair;
 
     [GeneratedRegex(@"setManifestid\s*\(\s*(\d+)\s*,\s*[""'](\d+)[""'](?:\s*,\s*\d+)?\s*\)", RegexOptions.IgnoreCase)]
     private static partial Regex SetManifestIdRegex();
@@ -83,7 +84,10 @@ public sealed partial class SteamRepairService
         _backups = backups;
         _logger = logger;
         _downloadRoot = downloadRoot;
+        _clientRepair = new SteamClientRepairService(config, backups, logger, GetSteamLibraryFolders);
     }
+
+    public SteamClientRepairService Client => _clientRepair;
 
     public List<DiagnosticCheck> Diagnose()
     {
@@ -100,6 +104,9 @@ public sealed partial class SteamRepairService
         checks.Add(new DiagnosticCheck("Steam Installation", File.Exists(steamExe),
             File.Exists(steamExe) ? $"Found {steamExe}" : $"steam.exe missing in {steamRoot}",
             DiagnosticSeverity.Critical));
+
+        // Core Steam client diagnostics (steamui.dll, PE arch, compat flags, update staging, service, VC++, space, URL protocol)
+        checks.AddRange(_clientRepair.DiagnoseClient(steamRoot));
 
         var hidDll = Path.Combine(steamRoot, "hid.dll");
         checks.Add(new DiagnosticCheck("SteamTools Loader (hid.dll)", File.Exists(hidDll),
@@ -948,22 +955,46 @@ public sealed partial class SteamRepairService
         return null;
     }
 
-    private static void KillSteamProcesses()
+    /// <summary>
+    /// Runs a non-destructive all-in-one safe repair pass across Steam startup files,
+    /// compatibility flags, crash/temp staging, caches, URL protocol, DNS, and library artifacts.
+    /// </summary>
+    public async Task<RepairActionResult> RunFullSafeSteamRepairAsync(CancellationToken ct = default)
     {
-        foreach (var procName in new[] { "steam", "steamwebhelper" })
-        {
-            foreach (var p in Process.GetProcessesByName(procName))
-            {
-                try
-                {
-                    p.Kill(entireProcessTree: true);
-                    p.WaitForExit(3000);
-                }
-                catch
-                {
-                    // Ignore inaccessible processes.
-                }
-            }
-        }
+        var details = new List<string>();
+        var okAll = true;
+
+        var startup = _clientRepair.RepairSteamStartupAndUiDll(forceCoreRedownload: false, relaunchSteam: false);
+        details.Add($"--- Startup & steamui.dll: {startup.Summary}");
+        details.AddRange(startup.Details);
+        okAll &= startup.Succeeded;
+
+        var configs = _clientRepair.RepairCorruptConfigsAndCrashes();
+        details.Add($"--- Crash & Configs: {configs.Summary}");
+        details.AddRange(configs.Details);
+
+        var cache = ClearSteamAppAndWebCache(stopSteamFirst: false);
+        details.Add($"--- App & Web Cache: {cache.Summary}");
+        details.AddRange(cache.Details);
+
+        var downloads = _clientRepair.ClearSteamDownloadCache(stopSteamFirst: false);
+        details.Add($"--- Download Cache: {downloads.Summary}");
+        details.AddRange(downloads.Details);
+
+        var artifacts = await RepairSteamToolsArtifactsAsync(ct, dryRun: false).ConfigureAwait(false);
+        details.Add($"--- Library Artifacts: {artifacts.Summary}");
+        details.AddRange(artifacts.Details);
+        okAll &= artifacts.Succeeded;
+
+        var dns = await _clientRepair.FlushNetworkAndDnsAsync(ct).ConfigureAwait(false);
+        details.Add($"--- Network & DNS: {dns.Summary}");
+        details.AddRange(dns.Details);
+
+        return new RepairActionResult(
+            okAll,
+            "Completed full safe Steam repair pass. Relaunch Steam to verify.",
+            details);
     }
+
+    private static void KillSteamProcesses() => SteamClientRepairService.StopAllSteamProcesses();
 }

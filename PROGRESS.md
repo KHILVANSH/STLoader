@@ -79,3 +79,9 @@
 - Switched `ResilientHttpClient.DownloadToFileAsync` to 32 KB / 16ms progress reporting and added `MainViewModel.StepSmoothProgress` exponential interpolation on `SmoothInstallProgressPercent` & `SmoothUpdateDownloadPercent`.
 - Removed `BitmapCache` software bottlenecks and reduced dirty-rect bounds in `BackgroundSceneBuilder` (`45.1–94.9 FPS` across animated themes in headless `SoftwareOnly` benchmark; `WS=179–185 MB`).
 - Cleaned all Settings, Appearance, and Toast UI copy against `no-ai-slop` guidelines with zero framerate/CPU strings in the UI.
+
+## Completed: Comprehensive Steam Client Repair Suite
+- Added `SteamClientRepairService` integrated into `SteamRepairService.Diagnose()` and `RunFullSafeSteamRepairAsync()`, plus categorized Settings -> Repair UI (`STEAM DIAGNOSTICS`, `STARTUP & CORE CLIENT`, `CACHES & LIBRARY`, `NETWORK, LAUNCH & SYSTEM`, `COMPATIBILITY TOOLS`, scrollable log with `Copy Log`).
+- Covers `steamui.dll` PE header/architecture mismatch repair, `Force Core Repair` (backed up before removal), `AppCompatFlags\Layers` (`WIN8RTM`/`RUNASADMIN`) detection & removal, `.crash` / `package\beta` / `package\tmp` / zero-byte staging cleanup, `SteamService.exe /repair`, `steam://` URL protocol repair, `loginusers.vdf` / `appmanifest_*.acf` validation & `.bak` restore, download/temp/shader/browser cache clears, dead library path detection, drive space check, VC++ 2015-2022 runtime checks + official download links, DNS flush + CDN check, firewall allow rules, force stop, and safe CEF launch flags.
+- Fixed `RunRepairAsync` so refreshing diagnostics no longer overwrites the repair action summary message.
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **35 passed, 0 failed**.
