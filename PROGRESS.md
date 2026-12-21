@@ -85,3 +85,17 @@
 - Covers `steamui.dll` PE header/architecture mismatch repair, `Force Core Repair` (backed up before removal), `AppCompatFlags\Layers` (`WIN8RTM`/`RUNASADMIN`) detection & removal, `.crash` / `package\beta` / `package\tmp` / zero-byte staging cleanup, `SteamService.exe /repair`, `steam://` URL protocol repair, `loginusers.vdf` / `appmanifest_*.acf` validation & `.bak` restore, download/temp/shader/browser cache clears, dead library path detection, drive space check, VC++ 2015-2022 runtime checks + official download links, DNS flush + CDN check, firewall allow rules, force stop, and safe CEF launch flags.
 - Fixed `RunRepairAsync` so refreshing diagnostics no longer overwrites the repair action summary message.
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **35 passed, 0 failed**.
+
+## Completed: Happy-Eyeballs Resumable Updater & Opaque Toast (v1.5.4)
+- **Root Cause**: Dual-stack/ISP probe showed IPv6 DNS failure on `github.com` and a blackholed GitHub CDN IPv4 (`185.199.109.133`, first in DNS order for `raw.githubusercontent.com` and `release-assets.githubusercontent.com`), causing sequential connects to stall ~16–22s and time out.
+- **Fixes**:
+  - `ResilientHttpClient`: Added `ConnectHappyEyeballsAsync` (IPv4-preferred, 180ms staggered parallel TCP connect racing with immediate loser cancellation/disposal), dedicated streaming download handler (`25s` connect, `45s` per-chunk stall timeout, `HTTP Range` `206`/`416` resume), 32ms throttled progress callbacks.
+  - `AppConfig`: Raised default `ConnectTimeoutSeconds` (`5 -> 12`) and `RequestTimeoutSeconds` (`12 -> 20`).
+  - `UpdateService`: Added live `MB/s` speed readout, distinct download vs PE integrity error messages, cancellation short-circuit before single-file fallback, and `-ErrorAction Stop` retry safety in `LaunchHiddenSwapper`.
+  - `MainViewModel` & `MainWindow.xaml`: Added `CancelUpdateCommand` + **Cancel** buttons in Settings -> Network and the Update Toast; switched toast background to opaque `ComboDropdownBg` with `Panel.ZIndex="100"` to eliminate bleed-through.
+- **Live GitHub Probe (using old `5s`/`12s` timeout values)**:
+  - `releases.atom`: `809 ms -> 394 ms` (`HTTP 200`)
+  - `raw.githubusercontent.com`: `Timeout (16,308 ms) -> 588 ms` (`HTTP 200`)
+  - `STLoader-patch.zip` (325 KB): `22,315 ms -> 478 ms` (`HTTP 200`)
+  - `STLoader.exe` first `2.43 MB`: `21,796 ms -> 599 ms` (clean cancel)
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **36 passed, 0 failed** (including `206` resume, `416` already-complete, pre-cancelled, and mid-flight cancel tests).

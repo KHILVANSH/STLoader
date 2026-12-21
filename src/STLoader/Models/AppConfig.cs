@@ -37,8 +37,8 @@ public sealed class AppConfig
     public string FeedbackEndpointUrl { get; set; } = "https://stloader-feedback.stloader.workers.dev";
     public bool PrerequisitesChecked { get; set; } = false;
 
-    public int ConnectTimeoutSeconds { get; set; } = 5;
-    public int RequestTimeoutSeconds { get; set; } = 12;
+    public int ConnectTimeoutSeconds { get; set; } = 12;
+    public int RequestTimeoutSeconds { get; set; } = 20;
     public int MaxRetries { get; set; } = 2;
     public int RetryBaseDelayMs { get; set; } = 350;
     public int SearchDebounceMs { get; set; } = 1100;

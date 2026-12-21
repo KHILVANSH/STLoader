@@ -231,6 +231,12 @@ public sealed class UpdateService
                     return new SelfUpdateResult(true, launchUpdaterProcess, UsedFilePatch: true,
                         $"Applying file-only patch {check.LatestVersion} and restarting...");
                 }
+
+                if (ct.IsCancellationRequested)
+                {
+                    CleanupDirectoryQuietly(stagingDir);
+                    return new SelfUpdateResult(false, false, false, "Download cancelled.");
+                }
             }
 
             // Fallback / standalone portable single-file update: silent streamed binary download + hidden swap.
@@ -240,33 +246,43 @@ public sealed class UpdateService
                 return new SelfUpdateResult(false, false, false, "No downloadable release asset URL found.");
             }
 
-            statusProgress?.Report($"Downloading update {check.LatestVersion} in background...");
+            statusProgress?.Report($"Downloading update {check.LatestVersion}...");
             var newExePath = Path.Combine(stagingDir, "STLoader.exe");
+            var dlStartTicks = Stopwatch.GetTimestamp();
             var dlExe = await _http.DownloadToFileAsync(
                 check.AssetDownloadUrl,
                 newExePath,
                 new Progress<(long Down, long? Total)>(p =>
                 {
                     var mbDone = p.Down / (1024.0 * 1024.0);
+                    var elapsedSec = Math.Max(0.25, Stopwatch.GetElapsedTime(dlStartTicks).TotalSeconds);
+                    var speedMb = mbDone / elapsedSec;
                     if (p.Total is > 0)
                     {
                         var pct = Math.Clamp(p.Down * 100.0 / p.Total.Value, 0, 100);
                         var mbTotal = p.Total.Value / (1024.0 * 1024.0);
                         percentProgress?.Report(pct);
-                        statusProgress?.Report($"Downloading {check.LatestVersion}: {pct:F0}% ({mbDone:F1} / {mbTotal:F1} MB)");
+                        statusProgress?.Report($"Downloading {check.LatestVersion}: {pct:F0}% ({mbDone:F1} / {mbTotal:F1} MB · {speedMb:F1} MB/s)");
                     }
                     else
                     {
-                        statusProgress?.Report($"Downloading {check.LatestVersion}: {mbDone:F1} MB...");
+                        statusProgress?.Report($"Downloading {check.LatestVersion}: {mbDone:F1} MB ({speedMb:F1} MB/s)...");
                     }
                 }),
                 ct).ConfigureAwait(false);
 
-            if (!dlExe.Succeeded || !IsValidPeExecutable(newExePath))
+            if (!dlExe.Succeeded)
             {
                 CleanupDirectoryQuietly(stagingDir);
                 return new SelfUpdateResult(false, false, false,
-                    $"Could not download valid update binary ({dlExe.ErrorMessage ?? "invalid PE header"}).");
+                    dlExe.ErrorMessage ?? "Update download failed.");
+            }
+
+            if (!IsValidPeExecutable(newExePath))
+            {
+                CleanupDirectoryQuietly(stagingDir);
+                return new SelfUpdateResult(false, false, false,
+                    "Downloaded update file failed executable integrity check.");
             }
 
             percentProgress?.Report(100);
@@ -294,6 +310,11 @@ public sealed class UpdateService
             _logger.Info("UPDATE", $"Prepared silent single-file update for {check.LatestVersion}");
             return new SelfUpdateResult(true, launchUpdaterProcess, UsedFilePatch: false,
                 $"Downloaded {check.LatestVersion}. Restarting STLoader silently...");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            CleanupDirectoryQuietly(stagingDir);
+            return new SelfUpdateResult(false, false, false, "Download cancelled.");
         }
         catch (Exception ex)
         {
@@ -380,8 +401,8 @@ public sealed class UpdateService
         var stageEsc = EscapePsSingleQuoted(stagingRoot);
 
         var applyAction = isDirectoryCopy
-            ? $"Copy-Item -Path '{srcEsc}\\*' -Destination '{dstDirEsc}' -Recurse -Force"
-            : $"Move-Item -Path '{srcEsc}' -Destination '{exeEsc}' -Force";
+            ? $"Copy-Item -Path '{srcEsc}\\*' -Destination '{dstDirEsc}' -Recurse -Force -ErrorAction Stop"
+            : $"Copy-Item -Path '{srcEsc}' -Destination '{exeEsc}' -Force -ErrorAction Stop; Remove-Item -Path '{srcEsc}' -Force -ErrorAction SilentlyContinue";
 
         var body = $$"""
             try { Wait-Process -Id {{processId}} -Timeout 20 -ErrorAction SilentlyContinue } catch {}

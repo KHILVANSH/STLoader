@@ -46,16 +46,14 @@ public sealed class ResilientHttpClient : IDisposable
         _logger = logger;
 
         _ownsHandler = customHandler is null;
-        _handler = customHandler ?? new SocketsHttpHandler
-        {
-            ConnectTimeout = TimeSpan.FromSeconds(Math.Clamp(config.ConnectTimeoutSeconds, 1, 60)),
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        };
+        _handler = customHandler ?? CreateSocketsHandler(
+            connectTimeout: TimeSpan.FromSeconds(Math.Clamp(config.ConnectTimeoutSeconds, 5, 60)),
+            decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            pooledLifetime: TimeSpan.FromMinutes(2));
 
         _http = new HttpClient(_handler, disposeHandler: false)
         {
-            Timeout = TimeSpan.FromSeconds(Math.Clamp(config.RequestTimeoutSeconds, 2, 120))
+            Timeout = TimeSpan.FromSeconds(Math.Clamp(config.RequestTimeoutSeconds, 5, 120))
         };
 
         if (!string.IsNullOrWhiteSpace(config.UserAgent))
@@ -64,9 +62,157 @@ public sealed class ResilientHttpClient : IDisposable
         }
     }
 
+    private static SocketsHttpHandler CreateSocketsHandler(
+        TimeSpan connectTimeout,
+        DecompressionMethods decompression,
+        TimeSpan pooledLifetime) =>
+        new()
+        {
+            ConnectTimeout = connectTimeout,
+            AutomaticDecompression = decompression,
+            PooledConnectionLifetime = pooledLifetime,
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 10,
+            ConnectCallback = ConnectHappyEyeballsAsync
+        };
+
+    /// <summary>
+    /// Connects using staggered parallel IP racing (RFC 8305 style, IPv4-preferred) so a single
+    /// blackholed CDN IP or broken IPv6 route never stalls requests until ConnectTimeout expires.
+    /// </summary>
+    private static async ValueTask<Stream> ConnectHappyEyeballsAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken ct)
+    {
+        var host = context.DnsEndPoint.Host;
+        var port = context.DnsEndPoint.Port;
+
+        IPAddress[] addresses;
+        try
+        {
+            var v4 = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, ct).ConfigureAwait(false);
+            addresses = v4.Length > 0
+                ? v4
+                : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            addresses = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        }
+
+        if (addresses.Length == 0)
+            throw new SocketException((int)SocketError.HostNotFound);
+
+        if (addresses.Length == 1)
+        {
+            var single = new Socket(addresses[0].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await single.ConnectAsync(addresses[0], port, ct).ConfigureAwait(false);
+                return new NetworkStream(single, ownsSocket: true);
+            }
+            catch
+            {
+                single.Dispose();
+                throw;
+            }
+        }
+
+        const int staggerMs = 180;
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new List<Task<Socket>>();
+        Exception? lastErr = null;
+        Socket? winner = null;
+        var nextIdx = 0;
+
+        static async Task<Socket> TryConnectOneAsync(IPAddress addr, int port, CancellationToken token)
+        {
+            var sock = new Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await sock.ConnectAsync(addr, port, token).ConfigureAwait(false);
+                return sock;
+            }
+            catch
+            {
+                sock.Dispose();
+                throw;
+            }
+        }
+
+        try
+        {
+            pending.Add(TryConnectOneAsync(addresses[nextIdx++], port, raceCts.Token));
+
+            while (pending.Count > 0)
+            {
+                Task<Socket> finished;
+                if (nextIdx < addresses.Length)
+                {
+                    var delayTask = Task.Delay(staggerMs, raceCts.Token);
+                    var anyTask = await Task.WhenAny([.. pending, delayTask]).ConfigureAwait(false);
+                    if (anyTask == delayTask)
+                    {
+                        if (raceCts.IsCancellationRequested)
+                            break;
+                        pending.Add(TryConnectOneAsync(addresses[nextIdx++], port, raceCts.Token));
+                        continue;
+                    }
+                    finished = (Task<Socket>)anyTask;
+                }
+                else
+                {
+                    finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                }
+
+                pending.Remove(finished);
+                if (finished.IsCompletedSuccessfully)
+                {
+                    winner = finished.Result;
+                    raceCts.Cancel();
+                    break;
+                }
+
+                if (finished.Exception is not null)
+                    lastErr = finished.Exception.InnerException ?? finished.Exception;
+
+                if (pending.Count == 0 && nextIdx < addresses.Length && !ct.IsCancellationRequested)
+                    pending.Add(TryConnectOneAsync(addresses[nextIdx++], port, raceCts.Token));
+            }
+        }
+        finally
+        {
+            if (winner is null)
+                raceCts.Cancel();
+
+            if (pending.Count > 0)
+            {
+                _ = Task.WhenAll(pending.Select(async t =>
+                {
+                    try
+                    {
+                        var extra = await t.ConfigureAwait(false);
+                        extra.Dispose();
+                    }
+                    catch
+                    {
+                        // Losing sockets are expected to fail or cancel.
+                    }
+                }));
+            }
+        }
+
+        if (winner is not null)
+            return new NetworkStream(winner, ownsSocket: true);
+
+        ct.ThrowIfCancellationRequested();
+        throw lastErr ?? new SocketException((int)SocketError.HostUnreachable);
+    }
+
     /// <summary>
     /// Streams a large file (such as an app release asset or patch archive) directly to disk
-    /// using an extended transfer timeout and reporting downloaded/total byte progress.
+    /// with IPv4-first connections, per-chunk inactivity timeouts (45s), HTTP Range resume
+    /// on transient disconnects, and live downloaded/total byte progress reporting.
     /// </summary>
     public async Task<(bool Succeeded, int StatusCode, long BytesWritten, string? ErrorMessage)> DownloadToFileAsync(
         string url,
@@ -74,45 +220,88 @@ public sealed class ResilientHttpClient : IDisposable
         IProgress<(long DownloadedBytes, long? TotalBytes)>? progress = null,
         CancellationToken ct = default)
     {
-        var maxRetries = Math.Clamp(_config.MaxRetries, 0, 5);
+        var maxRetries = Math.Clamp(_config.MaxRetries + 1, 1, 5);
         var baseDelay = Math.Clamp(_config.RetryBaseDelayMs, 50, 5000);
+        const int stallTimeoutSeconds = 45;
 
-        using var streamClient = new HttpClient(_handler, disposeHandler: false)
+        HttpMessageHandler downloadHandler = _ownsHandler
+            ? CreateSocketsHandler(
+                connectTimeout: TimeSpan.FromSeconds(25),
+                decompression: DecompressionMethods.None,
+                pooledLifetime: TimeSpan.FromMinutes(10))
+            : _handler;
+
+        using var streamClient = new HttpClient(downloadHandler, disposeHandler: _ownsHandler)
         {
-            Timeout = TimeSpan.FromMinutes(10)
+            Timeout = Timeout.InfiniteTimeSpan
         };
         if (!string.IsNullOrWhiteSpace(_config.UserAgent))
             streamClient.DefaultRequestHeaders.UserAgent.ParseAdd(_config.UserAgent);
+
+        var destDir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(destDir))
+            Directory.CreateDirectory(destDir);
+
+        var partPath = destinationPath + ".part";
 
         for (var attempt = 0; attempt <= maxRetries; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
+                var existingBytes = File.Exists(partPath) ? new FileInfo(partPath).Length : 0L;
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                using var resp = await streamClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if (existingBytes > 0)
+                    req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existingBytes, null);
+
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(30));
+
+                using var resp = await streamClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, connectCts.Token).ConfigureAwait(false);
                 var status = (int)resp.StatusCode;
+
+                if (status == 416 && existingBytes > 0)
+                {
+                    // Range already satisfied (full file is already in .part).
+                    File.Move(partPath, destinationPath, overwrite: true);
+                    progress?.Report((existingBytes, existingBytes));
+                    _logger.Download(url, "HTTP 416 (complete)", existingBytes);
+                    return (true, 200, existingBytes, null);
+                }
 
                 if (resp.IsSuccessStatusCode)
                 {
-                    var totalBytes = resp.Content.Headers.ContentLength;
-                    var destDir = Path.GetDirectoryName(destinationPath);
-                    if (!string.IsNullOrEmpty(destDir))
-                        Directory.CreateDirectory(destDir);
+                    var isResume = resp.StatusCode == HttpStatusCode.PartialContent && existingBytes > 0;
+                    var offset = isResume ? existingBytes : 0L;
+                    long? totalBytes = null;
+                    if (isResume && resp.Content.Headers.ContentRange?.Length is > 0)
+                        totalBytes = resp.Content.Headers.ContentRange.Length;
+                    else if (resp.Content.Headers.ContentLength is > 0)
+                        totalBytes = offset + resp.Content.Headers.ContentLength.Value;
 
-                    var partPath = destinationPath + ".part";
-                    long written = 0;
+                    long written = offset;
                     await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-                    await using (var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, useAsync: true))
+                    await using (var dst = new FileStream(
+                        partPath,
+                        isResume ? FileMode.Append : FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        32768,
+                        useAsync: true))
                     {
                         var buffer = new byte[32768];
                         var lastReportTicks = Stopwatch.GetTimestamp();
-                        int read;
-                        while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                        using var readTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        while (true)
                         {
+                            readTimeoutCts.CancelAfter(TimeSpan.FromSeconds(stallTimeoutSeconds));
+                            var read = await src.ReadAsync(buffer, readTimeoutCts.Token).ConfigureAwait(false);
+                            if (read == 0)
+                                break;
+
                             await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                             written += read;
-                            if (Stopwatch.GetElapsedTime(lastReportTicks).TotalMilliseconds >= 16.0 ||
+                            if (Stopwatch.GetElapsedTime(lastReportTicks).TotalMilliseconds >= 32.0 ||
                                 (totalBytes.HasValue && written >= totalBytes.Value))
                             {
                                 lastReportTicks = Stopwatch.GetTimestamp();
@@ -123,7 +312,7 @@ public sealed class ResilientHttpClient : IDisposable
 
                     progress?.Report((written, totalBytes));
                     File.Move(partPath, destinationPath, overwrite: true);
-                    _logger.Download(url, $"HTTP {status}", written);
+                    _logger.Download(url, $"HTTP {status}{(isResume ? " resumed" : "")}", written);
                     return (true, status, written, null);
                 }
 
@@ -143,7 +332,7 @@ public sealed class ResilientHttpClient : IDisposable
                 if (attempt == maxRetries)
                 {
                     _logger.Warn("HTTP", $"Stream timeout for {url}: {ex.Message}");
-                    return (false, 0, 0, "Download timed out.");
+                    return (false, 0, 0, "Download stalled or timed out while connecting to GitHub CDN.");
                 }
             }
             catch (HttpRequestException ex)
@@ -163,8 +352,15 @@ public sealed class ResilientHttpClient : IDisposable
                 return (false, 0, 0, ex.Message);
             }
 
-            var delayMs = (int)(baseDelay * Math.Pow(2, attempt)) + Random.Shared.Next(30, 120);
-            await Task.Delay(delayMs, ct).ConfigureAwait(false);
+            var delayMs = (int)(baseDelay * Math.Pow(2, attempt)) + Random.Shared.Next(40, 140);
+            try
+            {
+                await Task.Delay(delayMs, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return (false, 0, 0, "Download cancelled.");
+            }
         }
 
         return (false, 0, 0, "All download retry attempts exhausted.");

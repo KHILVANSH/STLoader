@@ -147,6 +147,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly List<NavigationSnapshot> _navForwardStack = [];
     private bool _isRestoringNavigation;
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private CancellationTokenSource? _updateCts;
     private bool _disposed;
     private bool _isWindowBlurredOrHidden;
 
@@ -196,6 +197,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         BackupAllLoadedCommand = new RelayCommand(_ => _ = ExecuteBackupAllLoadedAsync(), _ => !IsCloudBusy);
         CheckUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(userInitiated: true), _ => !IsCheckingUpdates && !IsUpdatingApp);
         UpdateAppCommand = new RelayCommand(_ => _ = ExecuteSilentUpdateAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
+        CancelUpdateCommand = new RelayCommand(_ => _updateCts?.Cancel(), _ => IsUpdatingApp);
         SyncConfigFilesCommand = new RelayCommand(_ => _ = ExecuteSyncConfigFilesAsync(), _ => !IsUpdatingApp && !IsCheckingUpdates);
         PrevMediaCommand = new RelayCommand(_ => StepMedia(-1), _ => ConfirmGame?.MediaItems.Count > 1);
         NextMediaCommand = new RelayCommand(_ => StepMedia(1), _ => ConfirmGame?.MediaItems.Count > 1);
@@ -276,6 +278,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand BackupAllLoadedCommand { get; }
     public RelayCommand CheckUpdatesCommand { get; }
     public RelayCommand UpdateAppCommand { get; }
+    public RelayCommand CancelUpdateCommand { get; }
     public RelayCommand SyncConfigFilesCommand { get; }
     public RelayCommand PrevMediaCommand { get; }
     public RelayCommand NextMediaCommand { get; }
@@ -827,6 +830,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 CheckUpdatesCommand.RaiseCanExecuteChanged();
                 UpdateAppCommand.RaiseCanExecuteChanged();
+                CancelUpdateCommand.RaiseCanExecuteChanged();
                 SyncConfigFilesCommand.RaiseCanExecuteChanged();
             }
         }
@@ -841,6 +845,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 CheckUpdatesCommand.RaiseCanExecuteChanged();
                 UpdateAppCommand.RaiseCanExecuteChanged();
+                CancelUpdateCommand.RaiseCanExecuteChanged();
                 SyncConfigFilesCommand.RaiseCanExecuteChanged();
                 OnPropertyChanged(nameof(ShowToastUpdateButton));
                 OnPropertyChanged(nameof(UpdateToastCountdownText));
@@ -2481,6 +2486,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private async Task ExecuteSilentUpdateAsync()
     {
         if (IsUpdatingApp || IsCheckingUpdates) return;
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        _updateCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        var ct = _updateCts.Token;
+
         IsUpdatingApp = true;
         UpdateDownloadPercent = 0;
         TriggerUpdateToast("UPDATING STLOADER", "Preparing in-app update...", durationSeconds: 9.0, autoDismiss: false);
@@ -2490,7 +2500,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (check is null || !check.Succeeded || !check.UpdateAvailable)
             {
                 UpdateStatusMessage = "Checking GitHub releases...";
-                check = await _updater.CheckForUpdatesAsync(_lifetimeCts.Token);
+                check = await _updater.CheckForUpdatesAsync(ct);
                 LastUpdateResult = check;
                 UpdateStatusMessage = check.Message;
                 if (!check.UpdateAvailable)
@@ -2503,7 +2513,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             var progress = new Progress<string>(msg => UpdateStatusMessage = msg);
             var pctProgress = new Progress<double>(pct => UpdateDownloadPercent = pct);
-            var res = await _updater.ApplySilentUpdateAsync(check, progress, percentProgress: pctProgress, ct: _lifetimeCts.Token);
+            var res = await _updater.ApplySilentUpdateAsync(check, progress, percentProgress: pctProgress, ct: ct);
             UpdateStatusMessage = res.Message;
             StatusMessage = res.Message;
 
@@ -2518,13 +2528,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                         System.Windows.Application.Current.Shutdown(0));
                 }
             }
+            else if (ct.IsCancellationRequested || res.Message.Contains("cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                TriggerUpdateToast("UPDATE CANCELLED", "Download cancelled.", durationSeconds: 5.0, autoDismiss: true);
+            }
             else
             {
                 TriggerUpdateToast("UPDATE FAILED", res.Message, durationSeconds: 10.0, autoDismiss: true);
             }
         }
+        catch (OperationCanceledException)
+        {
+            TriggerUpdateToast("UPDATE CANCELLED", "Download cancelled.", durationSeconds: 5.0, autoDismiss: true);
+        }
         finally
         {
+            _updateCts?.Dispose();
+            _updateCts = null;
             IsUpdatingApp = false;
         }
     }
@@ -2561,11 +2581,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _disposed = true;
         try { _lifetimeCts.Cancel(); } catch { }
+        try { _updateCts?.Cancel(); } catch { }
         try { _searchCts?.Cancel(); } catch { }
         try { _enrichCts?.Cancel(); } catch { }
         try { _installCts?.Cancel(); } catch { }
         try { _confirmMetaCts?.Cancel(); } catch { }
         try { _lifetimeCts.Dispose(); } catch { }
+        try { _updateCts?.Dispose(); } catch { }
         try { _searchCts?.Dispose(); } catch { }
         try { _enrichCts?.Dispose(); } catch { }
         try { _installCts?.Dispose(); } catch { }

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.4 (2026-12-21)
+- **Reliable Happy-Eyeballs Resumable Updater**: Fixed `Download timed out` errors on networks with broken IPv6 or blackholed GitHub CDN nodes (e.g., `185.199.109.133`) by adding IPv4-preferred staggered parallel TCP racing (`ConnectHappyEyeballsAsync`, RFC 8305 style) inside `ResilientHttpClient`, giving large downloads a dedicated streaming handler (`25s` connect timeout, `45s` per-chunk stall timeout, `HTTP Range` `206`/`416` resume), showing live `MB/s` download speed, raising default timeouts (`12s` connect / `20s` request), adding a **Cancel** button during downloads, and enforcing `-ErrorAction Stop` retry semantics in the background swapper.
+- **Opaque Update Toast Layout**: Switched the top-right update toast to solid `ComboDropdownBg` with `Panel.ZIndex="100"` so buttons underneath no longer bleed through behind status text.
+- **Expanded Steam Diagnostics & Repair Suite**: Added `SteamClientRepairService` and categorized **Settings -> Repair** panels covering `steamui.dll` PE/arch checks, `Force Core Repair`, compatibility flag cleanup, `.crash`/`package` staging cleanup, `SteamService.exe /repair`, `steam://` protocol repair, VDF/manifest validation and `.bak` restore, download/web/shader cache clears, dead library folders, drive space, VC++ runtime checks, DNS/CDN flush, firewall allow rules, force stop, and safe CEF launch flags.
+
 ## v1.5.3 (2026-12-04)
 - **Display-Synced Fluid Animations**: Removed artificial frame caps so background themes, thumbnail scrolling, update toast countdowns, and install/download progress bars match the active monitor refresh rate smoothly (capped cleanly for battery/CPU efficiency) without choppy stepping.
 - **Cleaner UI Copy**: Simplified Settings, Appearance, and update toast copy to remove technical jargon and status clutter.

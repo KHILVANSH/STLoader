@@ -1519,6 +1519,87 @@ public sealed class STLoaderTests : IDisposable
         Assert.Empty(Directory.GetFiles(shaderDir));
     }
 
+    [Fact]
+    public async Task ResilientHttpClient_DownloadToFileResumesPartialHandles416AndCancelsCleanly()
+    {
+        var cfg = new AppConfig { MaxRetries = 1, RetryBaseDelayMs = 50 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_dl_resume"));
+        var fullPayload = Enumerable.Range(0, 1024).Select(i => (byte)(i % 251)).ToArray();
+
+        // 1. Existing .part file -> sends Range header, appends 206 Partial Content body.
+        var resumeTarget = Path.Combine(_tempDir, "resume.bin");
+        await File.WriteAllBytesAsync(resumeTarget + ".part", fullPayload[..400]);
+        long? requestedFrom = null;
+        var resumeHandler = new StubHandler(req =>
+        {
+            requestedFrom = req.Headers.Range?.Ranges.FirstOrDefault()?.From;
+            var resp = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(fullPayload[400..])
+            };
+            resp.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(400, 1023, 1024);
+            resp.Content.Headers.ContentLength = 624;
+            return resp;
+        });
+
+        using (var http = new ResilientHttpClient(cfg, logger, resumeHandler))
+        {
+            var reported = new List<(long Down, long? Total)>();
+            var prog = new Progress<(long Down, long? Total)>(p => reported.Add(p));
+            var res = await http.DownloadToFileAsync("https://example.invalid/resume.bin", resumeTarget, prog);
+            Assert.True(res.Succeeded, res.ErrorMessage);
+            Assert.Equal(206, res.StatusCode);
+            Assert.Equal(400, requestedFrom);
+            Assert.Equal(1024, res.BytesWritten);
+            Assert.Equal(fullPayload, await File.ReadAllBytesAsync(resumeTarget));
+            Assert.False(File.Exists(resumeTarget + ".part"));
+        }
+
+        // 2. Server returns 416 Range Not Satisfiable when .part is already complete -> finalizes cleanly.
+        var completeTarget = Path.Combine(_tempDir, "complete.bin");
+        await File.WriteAllBytesAsync(completeTarget + ".part", fullPayload);
+        var handler416 = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
+        using (var http = new ResilientHttpClient(cfg, logger, handler416))
+        {
+            var res = await http.DownloadToFileAsync("https://example.invalid/complete.bin", completeTarget);
+            Assert.True(res.Succeeded, res.ErrorMessage);
+            Assert.Equal(200, res.StatusCode);
+            Assert.Equal(1024, res.BytesWritten);
+            Assert.Equal(fullPayload, await File.ReadAllBytesAsync(completeTarget));
+            Assert.False(File.Exists(completeTarget + ".part"));
+        }
+
+        // 3. Cancellation returns cancelled message cleanly.
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelTarget = Path.Combine(_tempDir, "cancel.bin");
+        using (var http = new ResilientHttpClient(cfg, logger, handler416))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                http.DownloadToFileAsync("https://example.invalid/cancel.bin", cancelTarget, ct: cts.Token));
+        }
+
+        // 4. Mid-request cancellation returns cancelled tuple instead of retrying.
+        var midCts = new CancellationTokenSource();
+        var midHandler = new CancelAwareStubHandler((_, token) =>
+        {
+            midCts.Cancel();
+            throw new OperationCanceledException(token);
+        });
+        using (var http = new ResilientHttpClient(cfg, logger, midHandler))
+        {
+            var res = await http.DownloadToFileAsync("https://example.invalid/mid.bin", cancelTarget, ct: midCts.Token);
+            Assert.False(res.Succeeded);
+            Assert.Contains("cancelled", res.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private sealed class CancelAwareStubHandler(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request, cancellationToken));
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
