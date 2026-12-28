@@ -774,6 +774,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private void AddDefenderExclusion_Click(object sender, RoutedEventArgs e)
+    {
+        var steamPath = _vm.SteamPathDisplay;
+        var choice = MessageBox.Show(
+            this,
+            $"This asks Windows Security to stop scanning files inside:\n\n{steamPath}\n\n" +
+            "Only continue if you checked Protection History and trust every file in that folder. " +
+            "Do not exclude folders containing flagged or unknown DLLs.\n\nAdd this exclusion now?",
+            "Windows Security Exclusion",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+
+        if (choice == MessageBoxResult.Yes && _vm.AddDefenderExclusionCommand.CanExecute(null))
+            _vm.AddDefenderExclusionCommand.Execute(null);
+    }
+
     private void OpenWorkspaceFolder_Click(object sender, RoutedEventArgs e)
     {
         OpenFolderInExplorer(_vm.WorkspaceRootDisplay, "STLoader workspace");

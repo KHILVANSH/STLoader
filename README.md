@@ -14,7 +14,7 @@ On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader
 
 ## Feature Matrix
 
-| Feature Area | Highlights in v1.5.4 |
+| Feature Area | Highlights in v1.5.5 |
 | --- | --- |
 | **Game Search & Sort** | Debounced lag-free search, **Relevance / Top / Newest / Random** (`RandomNumberGenerator` offset catalog sampling), local catalog + Steam Store / SteamDB / `steamtools.site` sources |
 | **25 Curated Categories** | Genre cards with preview banners & descriptions, **Load More** pagination, plus strict descriptor-verified 18+ NSFW categories (gated & off by default) |
@@ -24,7 +24,7 @@ On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader
 | **Low-RAM Viewport Virtualization** | Software-rendered WPF shell (`~150 MB` working set / `< 85 MB` private idle RAM), 180px decoded posters, off-screen skeleton unloading |
 | **Overhauled Settings & Themes** | Two-pane Settings (`General`, `Appearance`, `Paths`, `Injection`, `Repair`, `Network`, `Advanced`, `About`) hiding extra toolbar chrome while open; System, Dark (`#0D0D0D`), and Light (`#F4F7FB`) palettes + dark DWM title bars + **14 display-synced animated backgrounds** (Drifting Gradient Mesh, Dim Parallax Starfield, Scanline Sweep, Rain on Glass, Bokeh Dust Motes, Isometric Grid Pulse, Aurora Bands, Topographic Contours, Film Grain + Vignette, Hex Lattice Travel, Ink Bloom, Vinyl Groove Rotation, Layered Waves, Calm Static) with live previews, pause on blur/hide, and Reduced Motion support |
 | **Silent In-App Updater & Toast** | Happy-Eyeballs resumable streaming downloads (`HTTP Range` resume, 45s per-chunk stall timeout, live `MB/s` speed, `Cancel` button), `STLoader-patch.zip` file deltas or PE-validated binary swap (`STLoader.exe`), zero-restart `Sync Config Files`, interpolated progress bars, and opaque auto-dismiss notification toast with hover pause |
-| **Enhanced Steam Repair** | Categorized diagnostics (`[OK]`, `[WARN]`, `[CRIT]`) covering `steamui.dll` PE/architecture checks, Windows compatibility flags (`WIN8RTM`/`RUNASADMIN`), staging/crash cleanup, `SteamService.exe /repair`, `steam://` protocol repair, VDF/manifest validation & `.bak` restore, download/web/shader cache clears, dead library paths, VC++ runtime checks, DNS/CDN & firewall rules, safe UI launch flags, **Dry-Run Preview**, **Safe-Fix Issues**, Defender exclusion, and Error 54 DRM unpack |
+| **Enhanced Steam Repair** | Plain-English problem-first **Settings -> Repair** layout with **Check Steam** / **Auto-Fix Common Issues**, inline result log, non-Valve system DLL override detection & `.disabled` toggle (`Disable Blocking DLLs` / `Restore DLLs`), Windows Security **Protection History** shortcut & confirmed folder exclusion, `steamui.dll` PE/arch checks, compatibility flag cleanup, crash/staging cleanup, `SteamService.exe /repair`, `steam://` repair, VDF/manifest validation & `.bak` restore, cache clears, dead library paths, VC++ links, DNS/CDN & firewall rules, safe display mode, **Preview Library Fix**, and Error 54 DRM unpack |
 | **Diagnostics & Feedback** | Automatic sanitized crash reports in `crashlogs\` with `CrashReportDialog` redirect actions, exponential-backoff offline-queued feedback client, accessible external links in Credits |
 
 ## Requirements

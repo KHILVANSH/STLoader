@@ -99,3 +99,18 @@
   - `STLoader-patch.zip` (325 KB): `22,315 ms -> 478 ms` (`HTTP 200`)
   - `STLoader.exe` first `2.43 MB`: `21,796 ms -> 599 ms` (clean cancel)
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **36 passed, 0 failed** (including `206` resume, `416` already-complete, pre-cancelled, and mid-flight cancel tests).
+
+## Completed: System DLL Override Detection (steamui.dll Root Cause)
+- **Live Diagnosis (`C:\Program Files (x86)\Steam`)**:
+  - `steam.exe` and `SteamUI.dll` were both valid Valve-signed x64 binaries (`11.36.18.21`).
+  - Found non-Valve `xinput1_4.dll` (flagged by Windows Defender as `Trojan:Win64/Malgent!MSR`, `ThreatID 2147782947`) — removed; cleared `HKCU` `~ WIN8RTM` compatibility override (`bootstrap_log.txt` changed from `Windows 6.2.9200.0` to `Windows 10.0.26300.0`) and `.crash`.
+  - Isolated `dwmapi.dll` (non-Valve DLL signed by `NewWnight Global Tech Co., Ltd`, statically imported by `SteamUI.dll`) as the direct blocker: renaming `dwmapi.dll` -> `dwmapi.dll.disabled` immediately resolved `Failed to load steamui.dll` and opened `Sign in to Steam` (leaving `hid.dll` intact).
+- **STLoader Repair Update**: Added `CheckSystemDllOverrides` + `TryDisableConflictingSystemDllOverrides` to `SteamClientRepairService.cs` (checks `dwmapi.dll`, `xinput1_4.dll`, `version.dll`, `winmm.dll`, `wsock32.dll`, `dinput8.dll` against `package\steam_client_win64.installed`, flags unreadable/AV-blocked files, renames conflicting overrides in place to `.disabled`, and leaves `hid.dll` untouched).
+- **Verified**: `dotnet test STLoader.sln -c Release --no-build` -> **37 passed, 0 failed** (first run had a 0.005s timer rounding flake in `MainWindow_RendersAndAttachesTwoWayBindingsWithoutDispatcherErrors`; passed cleanly on re-run).
+
+## Completed: Friendly Steam Repair UI & Fixer Actions (v1.5.5)
+- Added `DisableSystemDllOverrides`, `RestoreDisabledSystemDllOverrides`, and `OpenWindowsSecurityThreats` to `SteamClientRepairService.cs`, wired to `DisableSystemDllsCommand`, `RestoreSystemDllsCommand`, and `OpenWindowsSecurityCommand` in `MainViewModel.cs` with plain-English diagnostic hints in `RunSteamDiagnostics`.
+- Rebuilt **Settings -> Repair** in `MainWindow.xaml` for non-technical users: **Start Here — Quick Fix** (`Check Steam`, `Auto-Fix Common Issues`) with inline result status & `Copy Log`, plain-English problem groups (**Steam Won't Open / steamui.dll Error**, **Still Blocked by Windows Security or Network?**, **Stuck Downloads, Blank Store & Game Crashes**, **Advanced & Library Tools**), tooltips on every action, `Protection History` shortcut, and explicit `MessageBox` confirmation (`DefaultResult = No`) in `AddDefenderExclusion_Click` before adding a Windows Defender folder exclusion.
+- Fixed the flaky `0.005s` timer rounding assertion in `MainWindow_RendersAndAttachesTwoWayBindingsWithoutDispatcherErrors` (`InRange(0.95, 1.0)`).
+- Bumped `STLoader.csproj` to `1.5.5`; updated `CHANGELOG.md` and `README.md`.
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **37 passed, 0 failed** (includes `DisableSystemDllOverrides` + `RestoreDisabledSystemDllOverrides` round-trip test).

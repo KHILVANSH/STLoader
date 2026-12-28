@@ -1247,12 +1247,12 @@ public sealed class STLoaderTests : IDisposable
                     vm.TriggerUpdateToast("NEW UPDATE AVAILABLE", "Update available: v9.9.9", durationSeconds: 2.0, autoDismiss: true);
                     disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
                     Assert.True(vm.IsUpdateToastVisible);
-                    Assert.Equal(1.0, vm.UpdateToastRemainingFraction, 2);
+                    Assert.InRange(vm.UpdateToastRemainingFraction, 0.95, 1.0);
 
                     vm.IsUpdateToastHovered = true;
                     vm.TickUpdateToast(1.0);
                     Assert.True(vm.IsUpdateToastVisible);
-                    Assert.Equal(1.0, vm.UpdateToastRemainingFraction, 2);
+                    Assert.InRange(vm.UpdateToastRemainingFraction, 0.95, 1.0);
 
                     vm.IsUpdateToastHovered = false;
                     vm.TickUpdateToast(1.0);
@@ -1517,6 +1517,60 @@ public sealed class STLoaderTests : IDisposable
         Assert.True(webFix.Succeeded);
         Assert.False(Directory.Exists(htmlCacheDir));
         Assert.Empty(Directory.GetFiles(shaderDir));
+    }
+
+    [Fact]
+    public void SteamClientRepairService_DetectsAndDisablesNonValveSystemDllOverrides()
+    {
+        var steamDir = Path.Combine(_tempDir, "SteamOverrideTest");
+        var packageDir = Path.Combine(steamDir, "package");
+        Directory.CreateDirectory(packageDir);
+
+        File.WriteAllText(Path.Combine(steamDir, "steam.exe"), "stub");
+        File.WriteAllText(Path.Combine(steamDir, "dwmapi.dll"), "proxy");
+        File.WriteAllText(Path.Combine(steamDir, "xinput1_4.dll"), "proxy");
+        File.WriteAllText(Path.Combine(steamDir, "version.dll"), "official-in-manifest");
+        File.WriteAllText(Path.Combine(steamDir, "hid.dll"), "keep-me");
+        File.WriteAllText(Path.Combine(packageDir, "steam_client_win64.installed"),
+            "steam.exe,10;1;1\nSteamUI.dll,20;1;1\nversion.dll,30;1;1\n");
+
+        var config = new AppConfig { SteamPath = steamDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_override_repair"));
+        var backups = new BackupService(Path.Combine(_tempDir, "backups_override_repair"), logger);
+        var client = new SteamClientRepairService(config, backups, logger, root => [root]);
+
+        var checks = client.DiagnoseClient(steamDir);
+        var overrideCheck = checks.First(c => c.Name == "System DLL Overrides");
+        Assert.False(overrideCheck.Healthy);
+        Assert.Equal(DiagnosticSeverity.Critical, overrideCheck.Severity);
+        Assert.Contains("dwmapi.dll", overrideCheck.Detail);
+        Assert.Contains("xinput1_4.dll", overrideCheck.Detail);
+        Assert.DoesNotContain("version.dll", overrideCheck.Detail);
+        Assert.DoesNotContain("hid.dll", overrideCheck.Detail);
+
+        var fix = client.RepairSteamStartupAndUiDll(forceCoreRedownload: false, relaunchSteam: false);
+        Assert.True(fix.Succeeded);
+        Assert.False(File.Exists(Path.Combine(steamDir, "dwmapi.dll")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "dwmapi.dll.disabled")));
+        Assert.False(File.Exists(Path.Combine(steamDir, "xinput1_4.dll")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "xinput1_4.dll.disabled")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "version.dll")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "hid.dll")));
+
+        var after = client.DiagnoseClient(steamDir).First(c => c.Name == "System DLL Overrides");
+        Assert.True(after.Healthy);
+
+        var restoreRes = client.RestoreDisabledSystemDllOverrides();
+        Assert.True(restoreRes.Succeeded);
+        Assert.True(File.Exists(Path.Combine(steamDir, "dwmapi.dll")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "xinput1_4.dll")));
+        Assert.False(File.Exists(Path.Combine(steamDir, "dwmapi.dll.disabled")));
+
+        var disableRes = client.DisableSystemDllOverrides(stopSteamFirst: false);
+        Assert.True(disableRes.Succeeded);
+        Assert.False(File.Exists(Path.Combine(steamDir, "dwmapi.dll")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "dwmapi.dll.disabled")));
+        Assert.True(File.Exists(Path.Combine(steamDir, "hid.dll")));
     }
 
     [Fact]

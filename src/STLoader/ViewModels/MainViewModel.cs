@@ -135,7 +135,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _lastToastWholeSecond = -1;
     private string _lastNsfwPromptQuery = string.Empty;
     private bool _isRepairBusy;
-    private string _repairStatusMessage = "Run diagnostics to check Steam and SteamTools health.";
+    private string _repairStatusMessage = "Click Check Steam to scan for problems, or Auto-Fix Common Issues.";
     private string _error54AppIdInput = string.Empty;
     private CategoryDefinition? _activeCategory;
     private CategoryDefinition? _pendingNsfwCategory;
@@ -213,6 +213,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RunDiagnosticsCommand = new RelayCommand(_ => RunSteamDiagnostics(), _ => !IsRepairBusy);
         FullSafeRepairCommand = new RelayCommand(_ => _ = RunRepairAsync(() => _repair.RunFullSafeSteamRepairAsync()), _ => !IsRepairBusy);
         RepairSteamUiDllCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamStartupAndUiDll(forceCoreRedownload: false, relaunchSteam: true))), _ => !IsRepairBusy);
+        DisableSystemDllsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.DisableSystemDllOverrides())), _ => !IsRepairBusy);
+        RestoreSystemDllsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RestoreDisabledSystemDllOverrides())), _ => !IsRepairBusy);
+        OpenWindowsSecurityCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.OpenWindowsSecurityThreats())), _ => !IsRepairBusy);
         ForceCoreRepairCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamStartupAndUiDll(forceCoreRedownload: true, relaunchSteam: true))), _ => !IsRepairBusy);
         ClearCompatFlagsCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.ClearSteamCompatibilityFlags())), _ => !IsRepairBusy);
         RepairSteamServiceCommand = new RelayCommand(_ => _ = RunRepairAsync(() => Task.FromResult(_repair.Client.RepairSteamClientService())), _ => !IsRepairBusy);
@@ -314,6 +317,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand RunDiagnosticsCommand { get; }
     public RelayCommand FullSafeRepairCommand { get; }
     public RelayCommand RepairSteamUiDllCommand { get; }
+    public RelayCommand DisableSystemDllsCommand { get; }
+    public RelayCommand RestoreSystemDllsCommand { get; }
+    public RelayCommand OpenWindowsSecurityCommand { get; }
     public RelayCommand ForceCoreRepairCommand { get; }
     public RelayCommand ClearCompatFlagsCommand { get; }
     public RelayCommand RepairSteamServiceCommand { get; }
@@ -347,6 +353,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 RunDiagnosticsCommand.RaiseCanExecuteChanged();
                 FullSafeRepairCommand.RaiseCanExecuteChanged();
                 RepairSteamUiDllCommand.RaiseCanExecuteChanged();
+                DisableSystemDllsCommand.RaiseCanExecuteChanged();
+                RestoreSystemDllsCommand.RaiseCanExecuteChanged();
+                OpenWindowsSecurityCommand.RaiseCanExecuteChanged();
                 ForceCoreRepairCommand.RaiseCanExecuteChanged();
                 ClearCompatFlagsCommand.RaiseCanExecuteChanged();
                 RepairSteamServiceCommand.RaiseCanExecuteChanged();
@@ -2416,11 +2425,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var issues = checks.Count(c => !c.Healthy);
             var critical = checks.Count(c => !c.Healthy && c.Severity == DiagnosticSeverity.Critical);
-            RepairStatusMessage = issues == 0
-                ? "All Steam checks passed."
-                : critical > 0
-                    ? $"{issues} issue(s) detected ({critical} critical)."
-                    : $"{issues} issue(s) detected.";
+            if (issues == 0)
+            {
+                RepairStatusMessage = "Everything looks healthy. Steam files passed all checks.";
+            }
+            else if (checks.Any(c => !c.Healthy && c.Name == "System DLL Overrides"))
+            {
+                RepairStatusMessage = $"{issues} issue(s) found — blocking DLL detected in your Steam folder. Click 'Disable Blocking DLLs' or 'Fix Startup'.";
+            }
+            else if (checks.Any(c => !c.Healthy && c.Name == "Compatibility Mode Flags"))
+            {
+                RepairStatusMessage = $"{issues} issue(s) found — Steam has old Windows compatibility settings. Click 'Reset Compatibility' or 'Fix Startup'.";
+            }
+            else
+            {
+                RepairStatusMessage = critical > 0
+                    ? $"{issues} issue(s) found ({critical} urgent). Click 'Auto-Fix Common Issues' to repair safely."
+                    : $"{issues} minor issue(s) found. Click 'Auto-Fix Common Issues' to clean them up.";
+            }
         }
     }
 

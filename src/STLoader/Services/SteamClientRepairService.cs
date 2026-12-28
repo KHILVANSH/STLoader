@@ -37,6 +37,16 @@ public sealed partial class SteamClientRepairService
         "SDL3.dll"
     ];
 
+    private static readonly string[] SystemDllOverrideNames =
+    [
+        "dwmapi.dll",
+        "xinput1_4.dll",
+        "version.dll",
+        "winmm.dll",
+        "wsock32.dll",
+        "dinput8.dll"
+    ];
+
     private readonly AppConfig _config;
     private readonly BackupService _backups;
     private readonly AppLogger _logger;
@@ -68,6 +78,9 @@ public sealed partial class SteamClientRepairService
 
         // 1. Core DLLs & PE architecture match against steam.exe (diagnoses Failed to load steamui.dll)
         checks.Add(CheckCoreClientBinaries(steamRoot));
+
+        // 1b. Non-Valve Windows system DLL overrides in Steam root (can hijack SteamUI.dll / SDL3.dll imports)
+        checks.Add(CheckSystemDllOverrides(steamRoot));
 
         // 2. Unclean shutdown marker (.crash)
         var crashFile = Path.Combine(steamRoot, ".crash");
@@ -275,6 +288,10 @@ public sealed partial class SteamClientRepairService
         var steamUiPath = Path.Combine(steamRoot, "steamui.dll");
         var uiArch = File.Exists(steamUiPath) ? ReadPeMachineType(steamUiPath) : (ushort)0;
         var uiBroken = File.Exists(steamUiPath) && (uiArch == 0 || (exeArch != 0 && uiArch != exeArch));
+
+        // 5b. Disable non-Valve system DLL overrides (e.g. dwmapi.dll, xinput1_4.dll) that break SteamUI.dll loading.
+        // Leaves hid.dll untouched. Renames in place so no extra copy is created.
+        fixes += TryDisableConflictingSystemDllOverrides(steamRoot, details);
 
         if (uiBroken || (forceCoreRedownload && File.Exists(steamUiPath)))
         {
@@ -857,6 +874,195 @@ public sealed partial class SteamClientRepairService
             issues.Any(i => i.Contains("steamui.dll", StringComparison.OrdinalIgnoreCase))
                 ? DiagnosticSeverity.Critical
                 : DiagnosticSeverity.Warning);
+    }
+
+    private static DiagnosticCheck CheckSystemDllOverrides(string steamRoot)
+    {
+        var manifest = ReadInstalledManifestRootFiles(steamRoot);
+        var found = new List<string>();
+
+        foreach (var name in SystemDllOverrideNames)
+        {
+            if (manifest.Contains(name))
+                continue;
+
+            var path = Path.Combine(steamRoot, name);
+            if (!File.Exists(path))
+                continue;
+
+            var blocked = false;
+            try
+            {
+                using var fs = File.OpenRead(path);
+                _ = fs.ReadByte();
+            }
+            catch (IOException)
+            {
+                blocked = true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                blocked = true;
+            }
+
+            found.Add(blocked ? $"{name} (blocked/unreadable)" : name);
+        }
+
+        return new DiagnosticCheck(
+            "System DLL Overrides",
+            found.Count == 0,
+            found.Count == 0
+                ? "No non-Valve system DLL overrides in Steam root"
+                : $"Extra DLL(s) blocking Windows files: {string.Join(", ", found)} — click Disable Blocking DLLs",
+            DiagnosticSeverity.Critical);
+    }
+
+    /// <summary>
+    /// Stops Steam (optionally) and disables non-Valve Windows system DLL overrides
+    /// (such as dwmapi.dll or xinput1_4.dll) in the Steam folder by renaming them to
+    /// *.disabled in place. Leaves hid.dll and official manifest files untouched.
+    /// </summary>
+    public RepairActionResult DisableSystemDllOverrides(bool stopSteamFirst = true)
+    {
+        var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
+        if (string.IsNullOrWhiteSpace(steamRoot) || !Directory.Exists(steamRoot))
+            return new RepairActionResult(false, "Steam directory not found.", []);
+
+        var details = new List<string>();
+        if (stopSteamFirst)
+        {
+            var stopped = StopAllSteamProcesses();
+            if (stopped > 0) details.Add($"Stopped {stopped} running Steam process(es).");
+        }
+
+        var count = TryDisableConflictingSystemDllOverrides(steamRoot, details);
+        var summary = count > 0
+            ? $"Disabled {count} blocking DLL file(s). Open Steam to check if it starts normally."
+            : "No blocking third-party DLL overrides were found in your Steam folder.";
+        _logger.Info("REPAIR", summary);
+        return new RepairActionResult(true, summary, details);
+    }
+
+    /// <summary>
+    /// Restores any system DLL overrides previously renamed to *.disabled inside the Steam folder,
+    /// skipping files where an active DLL already exists.
+    /// </summary>
+    public RepairActionResult RestoreDisabledSystemDllOverrides()
+    {
+        var steamRoot = ConfigService.NormalizePath(_config.SteamPath);
+        if (string.IsNullOrWhiteSpace(steamRoot) || !Directory.Exists(steamRoot))
+            return new RepairActionResult(false, "Steam directory not found.", []);
+
+        var details = new List<string>();
+        var restored = 0;
+
+        foreach (var name in SystemDllOverrideNames)
+        {
+            var disabledPath = Path.Combine(steamRoot, name + ".disabled");
+            var activePath = Path.Combine(steamRoot, name);
+            if (!File.Exists(disabledPath))
+                continue;
+
+            if (File.Exists(activePath))
+            {
+                details.Add($"Skipped {name}: active file already exists.");
+                continue;
+            }
+
+            try
+            {
+                File.Move(disabledPath, activePath);
+                details.Add($"Restored {name}.");
+                restored++;
+            }
+            catch (Exception ex)
+            {
+                details.Add($"Could not restore {name}: {ex.Message}");
+            }
+        }
+
+        var summary = restored > 0
+            ? $"Restored {restored} disabled DLL file(s)."
+            : "No disabled DLL backups found to restore.";
+        _logger.Info("REPAIR", summary);
+        return new RepairActionResult(true, summary, details);
+    }
+
+    /// <summary>
+    /// Opens Windows Security Protection History so the user can review blocked or quarantined files.
+    /// </summary>
+    public RepairActionResult OpenWindowsSecurityThreats()
+    {
+        if (!OperatingSystem.IsWindows())
+            return new RepairActionResult(false, "Windows Security is Windows-only.", []);
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("windowsdefender://threat/") { UseShellExecute = true });
+            return new RepairActionResult(true, "Opened Windows Security Protection History.", ["windowsdefender://threat/"]);
+        }
+        catch (Exception ex)
+        {
+            return new RepairActionResult(false, $"Could not open Windows Security ({ex.Message}).", []);
+        }
+    }
+
+    private static int TryDisableConflictingSystemDllOverrides(string steamRoot, List<string> details)
+    {
+        var manifest = ReadInstalledManifestRootFiles(steamRoot);
+        var disabledCount = 0;
+
+        foreach (var name in SystemDllOverrideNames)
+        {
+            if (manifest.Contains(name))
+                continue;
+
+            var path = Path.Combine(steamRoot, name);
+            if (!File.Exists(path))
+                continue;
+
+            var target = path + ".disabled";
+            if (File.Exists(target))
+                target = $"{path}.disabled_{DateTime.Now:yyyyMMddHHmmss}";
+
+            try
+            {
+                File.Move(path, target);
+                details.Add($"Disabled non-Valve override {name} -> {Path.GetFileName(target)} (Windows will load System32\\{name}).");
+                disabledCount++;
+            }
+            catch (Exception ex)
+            {
+                details.Add($"Could not disable {name}: {ex.Message} (check Windows Security if flagged).");
+            }
+        }
+
+        return disabledCount;
+    }
+
+    private static HashSet<string> ReadInstalledManifestRootFiles(string steamRoot)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var installedPath = Path.Combine(steamRoot, "package", "steam_client_win64.installed");
+        if (!File.Exists(installedPath))
+            return set;
+
+        try
+        {
+            foreach (var line in File.ReadLines(installedPath))
+            {
+                var comma = line.IndexOf(',');
+                var entry = (comma >= 0 ? line[..comma] : line).Trim();
+                if (entry.Length > 0 && !entry.Contains('\\') && !entry.Contains('/'))
+                    set.Add(entry);
+            }
+        }
+        catch
+        {
+            // Ignore unreadable manifest; fall back to standard override list.
+        }
+
+        return set;
     }
 
     private DiagnosticCheck CheckUpdateStaging(string steamRoot)
