@@ -934,7 +934,7 @@
                                     <ScrollViewer x:Name="ProcessingLogsScroll"
                                                   MaxHeight="135"
                                                   VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Auto">
+                                                  HorizontalScrollBarVisibility="Disabled">
                                         <ItemsControl ItemsSource="{Binding ProcessingLogs}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>

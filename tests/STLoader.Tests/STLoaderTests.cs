@@ -1574,6 +1574,63 @@ public sealed class STLoaderTests : IDisposable
     }
 
     [Fact]
+    public async Task ArtifactService_FormatsSourceLabelsPrunesDeadMirrorsAndReports404Clearly()
+    {
+        Assert.Equal("steamtoolsapp/ManifestHub",
+            ArtifactService.FormatSourceLabel("https://raw.githubusercontent.com/steamtoolsapp/ManifestHub/730/730.lua"));
+        Assert.Equal("skyflarefox/Skyapi",
+            ArtifactService.FormatSourceLabel("https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/730.zip"));
+        Assert.Equal("steamtoolsapp/ManifestHub",
+            ArtifactService.FormatSourceLabel("https://api.github.com/repos/steamtoolsapp/ManifestHub/git/trees/730"));
+        Assert.Equal("steamtools.site",
+            ArtifactService.FormatSourceLabel("https://steamtools.site/download"));
+
+        var mirrors = new List<string>
+        {
+            "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip",
+            "https://raw.githubusercontent.com/sushi-dev55-alt/sushitools-games-repo-alt/refs/heads/main/{appId}.zip",
+            "https://raw.githubusercontent.com/SteamAutoCracks/ManifestHub/{appId}/{appId}.lua",
+            "https://custom.example.invalid/{appId}.zip"
+        };
+        var removed = ConfigService.PruneDeadDefaultMirrors(mirrors);
+        Assert.Equal(2, removed);
+        Assert.Equal(2, mirrors.Count);
+        Assert.Contains(mirrors, m => m.Contains("skyflarefox/Skyapi"));
+        Assert.Contains(mirrors, m => m.Contains("custom.example.invalid"));
+
+        var cfg = new AppConfig { SteamPath = _tempDir, MaxRetries = 0 };
+        var logger = new AppLogger(Path.Combine(_tempDir, "logs_art_404"));
+        var cache = new CacheService(Path.Combine(_tempDir, "cache_art_404"));
+        var dlDir = Path.Combine(_tempDir, "dl_art_404");
+        using var http = new ResilientHttpClient(cfg, logger, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var artifacts = new ArtifactService(cfg, cache, http, logger, dlDir);
+
+        var (bundle, err) = await artifacts.DownloadBundleAsync(5072600);
+        Assert.Null(bundle);
+        Assert.NotNull(err);
+        Assert.Contains("No Lua or manifest files found for AppID 5072600", err);
+        Assert.Contains("steamtoolsapp/ManifestHub", err);
+        Assert.Contains("skyflarefox/Skyapi", err);
+        Assert.Contains("steamtools.site", err);
+        Assert.DoesNotContain("raw.githubusercontent.com", err);
+
+        // Unreleased game gets explicit release-date explanation in SteamInstallerService.
+        var backups = new BackupService(Path.Combine(_tempDir, "bak_art_404"), logger);
+        var installer = new SteamInstallerService(cfg, artifacts, backups, logger, Path.Combine(_tempDir, "cache_art_404"), dlDir);
+        var futureGame = new GameResult
+        {
+            AppId = 5072600,
+            Title = "Future Test Game",
+            ReleaseDateText = "20 Jan, 2027",
+            ReleaseDateUtc = DateTimeOffset.UtcNow.AddDays(30)
+        };
+        var result = await installer.InstallAsync(futureGame, new Progress<InstallStepProgress>());
+        Assert.False(result.Succeeded);
+        Assert.Contains("has not released yet", result.ErrorMessage);
+        Assert.Contains("20 Jan, 2027", result.ErrorMessage);
+    }
+
+    [Fact]
     public async Task ResilientHttpClient_DownloadToFileResumesPartialHandles416AndCancelsCleanly()
     {
         var cfg = new AppConfig { MaxRetries = 1, RetryBaseDelayMs = 50 };

@@ -114,3 +114,14 @@
 - Fixed the flaky `0.005s` timer rounding assertion in `MainWindow_RendersAndAttachesTwoWayBindingsWithoutDispatcherErrors` (`InRange(0.95, 1.0)`).
 - Bumped `STLoader.csproj` to `1.5.5`; updated `CHANGELOG.md` and `README.md`.
 - **Verified**: `dotnet test STLoader.sln -c Release` -> **37 passed, 0 failed** (includes `DisableSystemDllOverrides` + `RestoreDisabledSystemDllOverrides` round-trip test).
+
+## Completed: Dead Mirror Pruning, Clear 404 Errors & Log Wrap Fix (v1.5.6)
+- **Root Causes Diagnosed (AppID `5072600` screenshot)**:
+  - AppID `5072600` (*Family Time*) is unreleased (`coming_soon: true`, `20 Jan, 2027`).
+  - `sushi-dev55-alt/sushitools-games-repo-alt` returned GitHub repo `404`; `SteamAutoCracks/ManifestHub/{appId}/{appId}.lua` returned `404` on all apps (`main` branch has no per-app branches). Both `steamtoolsapp/ManifestHub` and `skyflarefox/Skyapi` returned `200 OK` on `730` (`Skyapi` also `200 OK` on `1174180`).
+  - `ArtifactService` printed bare `raw.githubusercontent.com: HTTP 404 (Not Found)` three times; `ProcessingLogsScroll` had `HorizontalScrollBarVisibility="Auto"`, breaking wrapping and showing a white scrollbar corner box.
+- **Fixes**:
+  - Removed both dead mirrors from `AppConfig.cs` and `config.default.json`; aligned `config.default.json` timeouts (`12s`/`20s`); added `ConfigService.PruneDeadDefaultMirrors` in `LoadOrCreate()` (preserves custom user mirrors).
+  - Added `ArtifactService.FormatSourceLabel` (`owner/repo` labels), structured `SourceFailure` tracking, and plain-English all-404 messages; added unreleased-game detection in `SteamInstallerService.InstallAsync` using `ReleaseDateUtc` / `ReleaseDateText`.
+  - Changed `ProcessingLogsScroll` in `MainWindow.xaml` to `HorizontalScrollBarVisibility="Disabled"`.
+- **Verified**: `dotnet test STLoader.sln -c Release` -> **38 passed, 0 failed** (includes `ArtifactService_FormatsSourceLabelsPrunesDeadMirrorsAndReports404Clearly`).

@@ -99,9 +99,7 @@ public sealed class SourceUrlConfig
 
     public List<string> ArtifactZips { get; set; } =
     [
-        "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip",
-        "https://raw.githubusercontent.com/sushi-dev55-alt/sushitools-games-repo-alt/refs/heads/main/{appId}.zip",
-        "https://raw.githubusercontent.com/SteamAutoCracks/ManifestHub/{appId}/{appId}.lua"
+        "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip"
     ];
 }
 

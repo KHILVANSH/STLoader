@@ -124,16 +124,41 @@ public sealed partial class ArtifactService
         return availability;
     }
 
+    private sealed record SourceFailure(string Source, bool IsNotFound, string Message);
+
+    /// <summary>
+    /// Formats a source URL into a readable repository label (e.g. "owner/repo") for logs and UI messages.
+    /// </summary>
+    public static string FormatSourceLabel(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return url;
+
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (uri.Host.Equals("raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase) && segments.Length >= 2)
+            return $"{segments[0]}/{segments[1]}";
+
+        if (uri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) &&
+            segments.Length >= 3 &&
+            segments[0].Equals("repos", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{segments[1]}/{segments[2]}";
+        }
+
+        return uri.Host;
+    }
+
     public async Task<(ArtifactBundle? Bundle, string? Error)> DownloadBundleAsync(
         int appId,
         IProgress<string>? detailProgress = null,
         CancellationToken ct = default)
     {
-        var errors = new List<string>();
+        var failures = new List<SourceFailure>();
 
         // 1. Try ManifestHub (GitHub tree API + raw files, or raw lua + setManifestid).
-        detailProgress?.Report("Querying ManifestHub repository...");
-        var mhBundle = await TryDownloadFromManifestHubAsync(appId, detailProgress, errors, ct).ConfigureAwait(false);
+        var mhLabel = FormatSourceLabel(_config.SourceUrls.ManifestHubRawBase);
+        detailProgress?.Report($"Querying {mhLabel}...");
+        var mhBundle = await TryDownloadFromManifestHubAsync(appId, detailProgress, failures, ct).ConfigureAwait(false);
         if (mhBundle is not null)
         {
             await FillMissingManifestsFromHubAsync(appId, mhBundle.Files, detailProgress, ct).ConfigureAwait(false);
@@ -141,14 +166,15 @@ public sealed partial class ArtifactService
             return (mhBundle, null);
         }
 
-        // 2. Try configured zip/lua mirrors (Skyapi, SushiTools, SteamAutoCracks).
+        // 2. Try configured zip/lua mirrors (e.g. skyflarefox/Skyapi).
         foreach (var template in _config.SourceUrls.ArtifactZips)
         {
             ct.ThrowIfCancellationRequested();
             var url = template.Replace("{appId}", appId.ToString());
-            detailProgress?.Report($"Trying mirror: {new Uri(url).Host}...");
+            var label = FormatSourceLabel(url);
+            detailProgress?.Report($"Trying mirror: {label}...");
 
-            var mirrorBundle = await TryDownloadFromUrlAsync(appId, url, errors, ct).ConfigureAwait(false);
+            var mirrorBundle = await TryDownloadFromUrlAsync(appId, url, label, failures, ct).ConfigureAwait(false);
             if (mirrorBundle is not null)
             {
                 await FillMissingManifestsFromHubAsync(appId, mirrorBundle.Files, detailProgress, ct).ConfigureAwait(false);
@@ -159,7 +185,7 @@ public sealed partial class ArtifactService
 
         // 3. Try steamtools.site/download HTML endpoint (only accepts direct valid lua/zip, rejects ad HTML).
         detailProgress?.Report("Trying steamtools.site...");
-        var stSiteBundle = await TryDownloadFromSteamToolsSiteAsync(appId, errors, ct).ConfigureAwait(false);
+        var stSiteBundle = await TryDownloadFromSteamToolsSiteAsync(appId, failures, ct).ConfigureAwait(false);
         if (stSiteBundle is not null)
         {
             await FillMissingManifestsFromHubAsync(appId, stSiteBundle.Files, detailProgress, ct).ConfigureAwait(false);
@@ -176,9 +202,27 @@ public sealed partial class ArtifactService
             return (cached, null);
         }
 
-        var combinedError = errors.Count > 0
-            ? string.Join(" | ", errors.Take(3))
-            : $"No .lua or .manifest artifacts found for AppID {appId}.";
+        var checkedSources = failures
+            .Select(f => f.Source)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var nonNotFound = failures.Where(f => !f.IsNotFound).ToList();
+
+        string combinedError;
+        if (nonNotFound.Count == 0 && checkedSources.Count > 0)
+        {
+            combinedError =
+                $"No Lua or manifest files found for AppID {appId} (checked: {string.Join(", ", checkedSources)}). " +
+                "The game may be unreleased, delisted, or not indexed yet.";
+        }
+        else if (nonNotFound.Count > 0)
+        {
+            combinedError = string.Join(" | ", nonNotFound.Take(3).Select(f => $"{f.Source}: {f.Message}"));
+        }
+        else
+        {
+            combinedError = $"No .lua or .manifest artifacts found for AppID {appId}.";
+        }
 
         _logger.Error("ARTIFACT", $"Failed to fetch artifacts for AppID {appId}: {combinedError}");
         return (null, combinedError);
@@ -187,11 +231,12 @@ public sealed partial class ArtifactService
     private async Task<ArtifactBundle?> TryDownloadFromManifestHubAsync(
         int appId,
         IProgress<string>? detailProgress,
-        List<string> errors,
+        List<SourceFailure> failures,
         CancellationToken ct)
     {
         var rawBase = _config.SourceUrls.ManifestHubRawBase.Replace("{appId}", appId.ToString()).TrimEnd('/');
         var treeUrl = _config.SourceUrls.ManifestHubTreeApi.Replace("{appId}", appId.ToString());
+        var mhLabel = FormatSourceLabel(rawBase);
         var downloaded = new List<ArtifactFile>();
 
         // 1. Fetch <appId>.lua directly from raw.githubusercontent.com first (avoids 60/hr GitHub REST API rate limit).
@@ -238,12 +283,12 @@ public sealed partial class ArtifactService
             }
             else
             {
-                errors.Add(check.Reason);
+                failures.Add(new SourceFailure(mhLabel, IsNotFound: false, check.Reason));
             }
         }
         else if (luaRes.StatusCode != 404)
         {
-            errors.Add($"ManifestHub {luaName}: {luaRes.ErrorMessage}");
+            failures.Add(new SourceFailure(mhLabel, IsNotFound: false, luaRes.ErrorMessage ?? "Request failed."));
         }
 
         // 2. Only fall back to GitHub tree API if raw lua wasn't found or had no manifests yet.
@@ -289,6 +334,10 @@ public sealed partial class ArtifactService
                     _logger.Warn("ARTIFACT", $"ManifestHub tree JSON parse failed: {ex.Message}");
                 }
             }
+            else if (downloaded.Count == 0 && luaRes.StatusCode == 404)
+            {
+                failures.Add(new SourceFailure(mhLabel, IsNotFound: true, "Not found (404)"));
+            }
         }
 
         if (!downloaded.Any(f => f.Kind == ArtifactKind.Lua) && !downloaded.Any(f => f.Kind == ArtifactKind.Manifest))
@@ -297,7 +346,7 @@ public sealed partial class ArtifactService
         return new ArtifactBundle
         {
             AppId = appId,
-            SourceSummary = "ManifestHub (steamtoolsapp/ManifestHub)",
+            SourceSummary = $"ManifestHub ({mhLabel})",
             Files = downloaded
         };
     }
@@ -305,13 +354,14 @@ public sealed partial class ArtifactService
     private async Task<ArtifactBundle?> TryDownloadFromUrlAsync(
         int appId,
         string url,
-        List<string> errors,
+        string sourceLabel,
+        List<SourceFailure> failures,
         CancellationToken ct)
     {
         var res = await _http.GetAsync(url, ct).ConfigureAwait(false);
         if (!res.Success || res.Bytes is null)
         {
-            errors.Add($"{new Uri(url).Host}: {res.ErrorMessage}");
+            failures.Add(new SourceFailure(sourceLabel, res.StatusCode == 404, res.ErrorMessage ?? "Request failed."));
             return null;
         }
 
@@ -323,21 +373,21 @@ public sealed partial class ArtifactService
             if (!zipCheck.IsValid)
             {
                 _logger.Warn("VALIDATE", zipCheck.Reason);
-                errors.Add(zipCheck.Reason);
+                failures.Add(new SourceFailure(sourceLabel, IsNotFound: false, zipCheck.Reason));
                 return null;
             }
 
             var extracted = ExtractValidatedZip(res.Bytes, url);
             if (extracted.Count == 0)
             {
-                errors.Add($"{new Uri(url).Host}: ZIP contained no valid artifacts.");
+                failures.Add(new SourceFailure(sourceLabel, IsNotFound: false, "ZIP contained no valid artifacts."));
                 return null;
             }
 
             return new ArtifactBundle
             {
                 AppId = appId,
-                SourceSummary = new Uri(url).Host,
+                SourceSummary = sourceLabel,
                 Files = extracted
             };
         }
@@ -349,7 +399,7 @@ public sealed partial class ArtifactService
         if (!check.IsValid)
         {
             _logger.Warn("VALIDATE", check.Reason);
-            errors.Add(check.Reason);
+            failures.Add(new SourceFailure(sourceLabel, IsNotFound: false, check.Reason));
             return null;
         }
 
@@ -359,7 +409,7 @@ public sealed partial class ArtifactService
         return new ArtifactBundle
         {
             AppId = appId,
-            SourceSummary = new Uri(url).Host,
+            SourceSummary = sourceLabel,
             Files =
             [
                 new ArtifactFile
@@ -376,7 +426,7 @@ public sealed partial class ArtifactService
 
     private async Task<ArtifactBundle?> TryDownloadFromSteamToolsSiteAsync(
         int appId,
-        List<string> errors,
+        List<SourceFailure> failures,
         CancellationToken ct)
     {
         var postUrl = _config.SourceUrls.SteamToolsSiteDownload;
@@ -387,19 +437,25 @@ public sealed partial class ArtifactService
 
         if (!res.Success || res.Bytes is null)
         {
-            errors.Add($"steamtools.site: {res.ErrorMessage}");
+            failures.Add(new SourceFailure("steamtools.site", res.StatusCode == 404, res.ErrorMessage ?? "Request failed."));
             return null;
         }
 
+        var directErrors = new List<string>();
         // If endpoint returned a direct zip/lua payload, validate it; otherwise inspect href link.
         if (res.Bytes.Length >= 2 && res.Bytes[0] == 0x50 && res.Bytes[1] == 0x4B)
-            return await TryExtractDirectPayload(appId, postUrl, res.Bytes, errors).ConfigureAwait(false);
+        {
+            var direct = await TryExtractDirectPayload(appId, postUrl, res.Bytes, directErrors).ConfigureAwait(false);
+            if (direct is null && directErrors.Count > 0)
+                failures.Add(new SourceFailure("steamtools.site", IsNotFound: false, directErrors[0]));
+            return direct;
+        }
 
         var html = res.AsUtf8String();
         var hrefMatch = HtmlHrefRegex().Match(html);
         if (!hrefMatch.Success)
         {
-            errors.Add("steamtools.site: no downloadable link in response.");
+            failures.Add(new SourceFailure("steamtools.site", IsNotFound: true, "No downloadable link in response."));
             return null;
         }
 
@@ -407,12 +463,15 @@ public sealed partial class ArtifactService
         var linkRes = await _http.GetAsync(link, ct).ConfigureAwait(false);
         if (!linkRes.Success || linkRes.Bytes is null)
         {
-            errors.Add($"steamtools.site link: {linkRes.ErrorMessage}");
+            failures.Add(new SourceFailure("steamtools.site", IsNotFound: true, linkRes.ErrorMessage ?? "Link unavailable."));
             return null;
         }
 
-        // Reject HTML/ad pages cleanly via ArtifactValidator.
-        return await TryExtractDirectPayload(appId, link, linkRes.Bytes, errors).ConfigureAwait(false);
+        // Reject HTML/ad pages cleanly via ArtifactValidator (treat rejected ad/redirect HTML as unavailable).
+        var bundle = await TryExtractDirectPayload(appId, link, linkRes.Bytes, directErrors).ConfigureAwait(false);
+        if (bundle is null)
+            failures.Add(new SourceFailure("steamtools.site", IsNotFound: true, "No direct file available."));
+        return bundle;
     }
 
     private Task<ArtifactBundle?> TryExtractDirectPayload(int appId, string url, byte[] bytes, List<string> errors)

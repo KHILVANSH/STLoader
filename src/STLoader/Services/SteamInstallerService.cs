@@ -129,16 +129,27 @@ public sealed class SteamInstallerService
 
             if (bundle is null || bundle.Files.Count == 0)
             {
-                EmitLog($"ERROR: {downloadErr ?? "No artifacts available."}");
+                var finalErr = downloadErr ?? $"Could not download artifacts for AppID {game.AppId}.";
+                if (finalErr.StartsWith("No Lua or manifest files found", StringComparison.OrdinalIgnoreCase) &&
+                    ((game.ReleaseDateUtc.HasValue && game.ReleaseDateUtc.Value > DateTimeOffset.UtcNow) ||
+                     (!string.IsNullOrWhiteSpace(game.ReleaseDateText) && game.ReleaseDateText.Contains("coming soon", StringComparison.OrdinalIgnoreCase))))
+                {
+                    var dateLabel = !string.IsNullOrWhiteSpace(game.ReleaseDateText)
+                        ? game.ReleaseDateText
+                        : game.ReleaseDateUtc!.Value.ToString("d MMM yyyy");
+                    finalErr = $"{game.Title} (AppID {game.AppId}) has not released yet ({dateLabel}), so Lua and manifest files are not available yet.";
+                }
+
+                EmitLog($"ERROR: {finalErr}");
                 stepProgress.Report(new InstallStepProgress
                 {
                     StepIndex = 1,
                     Name = "Download .lua and .manifest files",
                     Status = StepStatus.Failed,
-                    Detail = downloadErr ?? "No artifacts available."
+                    Detail = finalErr
                 });
 
-                return FailResult(game, downloadErr ?? $"Could not download artifacts for AppID {game.AppId}.", steamRoot);
+                return FailResult(game, finalErr, steamRoot);
             }
 
             EmitLog($"Acquired {bundle.Files.Count} file(s) from {bundle.SourceSummary}");

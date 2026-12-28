@@ -14,7 +14,7 @@ On startup, STLoader organizes user data under `%USERPROFILE%\Documents\STLoader
 
 ## Feature Matrix
 
-| Feature Area | Highlights in v1.5.5 |
+| Feature Area | Highlights in v1.5.6 |
 | --- | --- |
 | **Game Search & Sort** | Debounced lag-free search, **Relevance / Top / Newest / Random** (`RandomNumberGenerator` offset catalog sampling), local catalog + Steam Store / SteamDB / `steamtools.site` sources |
 | **25 Curated Categories** | Genre cards with preview banners & descriptions, **Load More** pagination, plus strict descriptor-verified 18+ NSFW categories (gated & off by default) |

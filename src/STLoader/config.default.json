@@ -11,8 +11,8 @@
   "UpdateRepo": "KHILVANSH/STLoader",
   "FeedbackEndpointUrl": "https://stloader-feedback.stloader.workers.dev",
   "PrerequisitesChecked": false,
-  "ConnectTimeoutSeconds": 5,
-  "RequestTimeoutSeconds": 12,
+  "ConnectTimeoutSeconds": 12,
+  "RequestTimeoutSeconds": 20,
   "MaxRetries": 2,
   "RetryBaseDelayMs": 350,
   "SearchDebounceMs": 1100,
@@ -34,9 +34,7 @@
     "ManifestHubRawBase": "https://raw.githubusercontent.com/steamtoolsapp/ManifestHub/{appId}/",
     "ManifestHubTreeApi": "https://api.github.com/repos/steamtoolsapp/ManifestHub/git/trees/{appId}",
     "ArtifactZips": [
-      "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip",
-      "https://raw.githubusercontent.com/sushi-dev55-alt/sushitools-games-repo-alt/refs/heads/main/{appId}.zip",
-      "https://raw.githubusercontent.com/SteamAutoCracks/ManifestHub/{appId}/{appId}.lua"
+      "https://raw.githubusercontent.com/skyflarefox/Skyapi/refs/heads/main/{appId}.zip"
     ]
   },
   "CloudBackup": {

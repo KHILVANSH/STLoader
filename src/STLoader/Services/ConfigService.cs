@@ -194,6 +194,8 @@ public sealed class ConfigService
 
         config ??= new AppConfig();
         config.SourceUrls ??= new SourceUrlConfig();
+        config.SourceUrls.ArtifactZips ??= [];
+        PruneDeadDefaultMirrors(config.SourceUrls.ArtifactZips);
         config.CloudBackup ??= new CloudBackupConfig();
         config.CloudBackup.PerAppRules ??= [];
         config.ConfigFilePath = configPath;
@@ -260,6 +262,21 @@ public sealed class ConfigService
 
         return Path.GetFullPath(Path.Combine(WritableDataDirectory, configuredPath));
     }
+
+    private static readonly string[] DeadDefaultMirrors =
+    [
+        "sushi-dev55-alt/sushitools-games-repo-alt",
+        "SteamAutoCracks/ManifestHub/{appId}/{appId}.lua"
+    ];
+
+    /// <summary>
+    /// Removes confirmed dead or broken built-in mirror URLs from existing config files
+    /// while preserving any custom mirrors added by the user.
+    /// </summary>
+    public static int PruneDeadDefaultMirrors(List<string> artifactZips) =>
+        artifactZips.RemoveAll(url =>
+            string.IsNullOrWhiteSpace(url) ||
+            DeadDefaultMirrors.Any(dead => url.Contains(dead, StringComparison.OrdinalIgnoreCase)));
 
     private static AppConfig? TryReadConfig(string path)
     {
